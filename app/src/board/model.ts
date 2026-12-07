@@ -65,6 +65,16 @@ export interface BubbleAgentState {
   lastError: string | null;
   /** Set while a ping is in flight so a slow agent is not pinged twice. */
   inFlight: boolean;
+  /**
+   * Set when something the agent has not seen has just happened — a user line.
+   *
+   * Without it a Bubble only looks again once `pollMs` has elapsed, so a message typed a
+   * moment after a poll would sit unanswered for nearly a whole interval, which reads as an
+   * agent that did not notice
+   * (`app/src/board/scheduling.ts#isDue`). Cleared when the exchange completes, whether it
+   * answered or failed, so a dead agent is not retried faster than its own interval.
+   */
+  needsPing: boolean;
 }
 
 /**
@@ -109,6 +119,7 @@ export const EMPTY_AGENT_STATE: BubbleAgentState = {
   lastStatus: 'idle',
   lastError: null,
   inFlight: false,
+  needsPing: false,
 };
 
 export interface Camera {

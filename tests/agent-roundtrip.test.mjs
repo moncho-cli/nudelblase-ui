@@ -133,14 +133,15 @@ describe('agent round-trip', () => {
     assert.equal(agentCalls, before, 'no request should have been made');
   });
 
-  it('treats an empty 204 answer as no change', async () => {
+  it('treats an empty 204 answer as no change, not as a failure', async () => {
     agentHandler = (req, res) => {
       res.writeHead(204).end();
     };
 
-    // A 204 has no body, so the client must still resolve rather than throw on
-    // an empty JSON parse; the caller takes the absent patch as "nothing to do".
-    await assert.rejects(() => pingAgent(bubbleWithAgent(), { proxy: proxy() }));
+    // A 204 has no body, and it is the protocol's own "nothing to add". The client must
+    // therefore resolve to a null patch — parsing the empty body as JSON would turn a
+    // correct agent into an error chip on every idle poll.
+    assert.equal(await pingAgent(bubbleWithAgent(), { proxy: proxy() }), null);
   });
 });
 

@@ -42,6 +42,20 @@ describe('poll scheduling', () => {
     assert.equal(isDue(overdue, T0, true), true, 'long overdue');
   });
 
+  it('is due at once when the user has just said something new', () => {
+    // A reply must not wait out an interval the user already spent typing, so a Bubble
+    // whose newest word is the user's is asked on the next heartbeat rather than the next
+    // poll. The flag is set by the message action and cleared by `agentStart`.
+    const poked = agentBubble({ pollMs: 60_000, lastPingAgo: 100 });
+    assert.equal(isDue(poked, T0, true), false, 'nothing new to say: the interval stands');
+    poked.agent.needsPing = true;
+    assert.equal(isDue(poked, T0, true), true, 'a fresh user line is answered at once');
+
+    // The poke does not defeat the two rules that protect a busy agent.
+    poked.agent.inFlight = true;
+    assert.equal(isDue(poked, T0, true), false, 'still never while a request is open');
+  });
+
   it('never piles a second request onto an agent that is still answering', () => {
     const busy = agentBubble({ pollMs: 100, lastPingAgo: 60_000, inFlight: true });
     assert.equal(isDue(busy, T0, true), false);

@@ -185,6 +185,9 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         conversation: {
           messages: [...bubble.conversation.messages, createMessage(action.role, action.text)],
         },
+        // The agent has not seen this yet, so the next heartbeat asks at once instead of
+        // waiting out the Bubble's interval (`app/src/board/scheduling.ts#isDue`).
+        agent: { ...bubble.agent, needsPing: true },
       }));
 
     case 'addAsset':
@@ -292,8 +295,11 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
   }
 
     case 'agentStart':
+      // The poke is cleared here, not when the reply lands: the request that is going out
+      // now is the one that answers it, so leaving it set would ask again the moment this
+      // one finished.
       return withBubble(state, action.id, (bubble) =>
-        patchAgent(bubble, { inFlight: true, lastError: null }),
+        patchAgent(bubble, { inFlight: true, needsPing: false, lastError: null }),
       );
 
     case 'agentResult':
@@ -310,6 +316,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       return withBubble(state, action.id, (bubble) =>
         patchAgent(bubble, {
           inFlight: false,
+          needsPing: false,
           lastStatus: 'error',
           lastError: action.message,
           lastPingAt: new Date().toISOString(),

@@ -49,11 +49,17 @@ export function agentEndpoint(bubble: Bubble): URL | null {
 /**
  * Ask one agent about one Bubble. Calls the proxy route rather than the agent
  * directly so a cross-origin or remote agent needs no CORS support of its own.
+ *
+ * A `204` — the protocol's way of saying "nothing to add"
+ * (`docs/agent/wire-protocol/behaviour.md`) — resolves to `null` rather than throwing on
+ * the empty body it carries. A `null` is the honest reading of it: there is no patch, so
+ * there is nothing to merge, and treating it as a failure would put an error chip on a
+ * Bubble whose agent is behaving exactly as the protocol asks.
  */
 export async function pingAgent(
   bubble: Bubble,
   { proxy = '/api/agent', timeoutMs = 20_000 }: { proxy?: string; timeoutMs?: number } = {},
-): Promise<AgentBubblePatch> {
+): Promise<AgentBubblePatch | null> {
   const endpoint = agentEndpoint(bubble);
   if (!endpoint) throw new Error('this Bubble has no agent URI');
 
@@ -68,7 +74,14 @@ export async function pingAgent(
     const detail = await response.text().catch(() => '');
     throw new Error(`agent replied ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
   }
-  return (await response.json()) as AgentBubblePatch;
+
+  // No content is the protocol's "nothing changed", and it has no body to parse: reading
+  // it as JSON would throw on a reply that is exactly right.
+  if (response.status === 204) return null;
+
+  const text = await response.text();
+  if (!text.trim()) return null;
+  return JSON.parse(text) as AgentBubblePatch;
 }
 
 /** Convenience for a one-off asset an agent wants to attach by URI. */

@@ -6,6 +6,7 @@ import { BubbleView, type BubbleHandlers } from './board/BubbleView.tsx';
 import { fitCamera, gridStyle, layerTransform, zoomAbout, zoomBy } from './board/camera.ts';
 import { boardBounds, bubbleAt, screenToBoard, viewportBounds } from './board/geometry.ts';
 import { createAsset, newId } from './board/factory.ts';
+import { mockBubbleInput } from './board/mockPaths.ts';
 import { useAgentPolling } from './board/useAgentPolling.ts';
 import { useBoard } from './board/useBoard.ts';
 import { useElementSize } from './board/useElementSize.ts';
@@ -420,14 +421,14 @@ export function Board() {
         onPointerMove={onPointerMoveSurface}
             onPointerUp={(event) => endGesture(event)}
             onPointerCancel={endGesture}
-        onDoubleClick={(event) => {
-          const point = boardPoint(event.clientX, event.clientY);
-          dispatch({
-            type: 'addBubble',
-            input: { x: point.x, y: point.y },
-            id: newId('bub'),
-          });
-        }}
+          onDoubleClick={(event) => {
+            const point = boardPoint(event.clientX, event.clientY);
+            dispatch({
+              type: 'addBubble',
+              input: mockBubbleInput(point, { origin: window.location.origin }),
+              id: newId('bub'),
+            });
+          }}
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => onDrop(event)}
         onContextMenu={(event) => event.preventDefault()}
@@ -470,10 +471,14 @@ export function Board() {
         onFit={() =>
           dispatch({ type: 'camera', ...fitCamera(boardBounds(board.objects), viewport, config) })
         }
-        onNew={() => {
-          const point = boardPoint(viewport.width / 2, viewport.height / 2);
-          dispatch({ type: 'addBubble', input: { x: point.x, y: point.y }, id: newId('bub') });
-        }}
+          onNew={() => {
+            const point = boardPoint(viewport.width / 2, viewport.height / 2);
+            dispatch({
+              type: 'addBubble',
+              input: mockBubbleInput(point, { origin: window.location.origin }),
+              id: newId('bub'),
+            });
+          }}
       />
     </div>
   );

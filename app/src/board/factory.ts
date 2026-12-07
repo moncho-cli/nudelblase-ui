@@ -89,6 +89,8 @@ export interface CreateBubbleInput {
   x: number;
   y: number;
   title?: string;
+  /** The JSON Canvas accent. Left off, a Bubble takes the default tint. */
+  color?: string;
   config?: Partial<BubbleConfig>;
 }
 
@@ -102,7 +104,7 @@ export function createBubble(input: CreateBubbleInput): Bubble {
     y: input.y,
     width: DEFAULT_NODE_WIDTH,
     height: DEFAULT_NODE_HEIGHT,
-    color: DEFAULT_NODE_COLOR,
+    color: input.color ?? DEFAULT_NODE_COLOR,
     label: input.title ?? DEFAULT_NODE_LABEL,
     conversation: { messages: [] },
     assets: [],

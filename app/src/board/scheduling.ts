@@ -9,6 +9,8 @@
  *   - a Bubble with a request already in flight is never due, so a slow agent
  *     is not piled on top of;
  *   - a Bubble that has never been pinged is due immediately;
+ *   - a Bubble whose newest word is the user's is due immediately, rather than waiting
+ *     out an interval the user already spent typing (`BubbleAgentState.needsPing`);
  *   - otherwise it is due once `pollMs` has passed since the last ping.
  */
 import { agentEndpoint } from './merge.ts';
@@ -19,6 +21,9 @@ export function isDue(bubble: Bubble, now: number, enabled: boolean): boolean {
   if (!bubble.config.autoPoll) return false;
   if (bubble.agent.inFlight) return false;
   if (!agentEndpoint(bubble)) return false;
+  // Something the agent has not seen has just happened: ask now rather than at the next
+  // tick, so a reply does not wait out an interval the user already spent typing.
+  if (bubble.agent.needsPing) return true;
   if (!bubble.agent.lastPingAt) return true;
 
   const elapsed = now - Date.parse(bubble.agent.lastPingAt);

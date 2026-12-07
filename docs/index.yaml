@@ -11,6 +11,7 @@ specs:
   - docs/board/board-state-reducer/spec.yaml
   - docs/board/camera/spec.yaml
   - docs/board/agent-merge/spec.yaml
+  - docs/board/mock-path-catalogue/spec.yaml
   - docs/board/bubble-interaction/spec.yaml
   - docs/board/asset-drop/spec.yaml
   - docs/view/board-shell/spec.yaml
@@ -21,6 +22,7 @@ specs:
   - docs/api/board-persistence/spec.yaml
   - docs/agent/wire-protocol/spec.yaml
   - docs/agent/polling-schedule/spec.yaml
+  - docs/agent/mock-agent/spec.yaml
   - docs/protocol/nudelblase-object/spec.yaml
   - docs/protocol/protocol-versioning/spec.yaml
   - docs/protocol/exchange-channel/spec.yaml

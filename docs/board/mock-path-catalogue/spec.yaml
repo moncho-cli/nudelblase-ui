@@ -1,0 +1,37 @@
+capability: mock-path-catalogue
+domain: board
+summary: Ten scripted agents a Bubble can be born attached to, each named and tinted for what it produces.
+code:
+  - app/src/board/mockPaths.ts#MockPath
+  - app/src/board/mockPaths.ts#MockFigure
+  - app/src/board/mockPaths.ts#MockAssetSpec
+  - app/src/board/mockPaths.ts#MOCK_PATHS
+  - app/src/board/mockPaths.ts#MOCK_AGENT_PREFIX
+  - app/src/board/mockPaths.ts#MOCK_ASSET_PREFIX
+  - app/src/board/mockPaths.ts#pickMockPath
+  - app/src/board/mockPaths.ts#mockPathFor
+  - app/src/board/mockPaths.ts#mockPathForAgentUri
+  - app/src/board/mockPaths.ts#pathIdFromAgentUri
+  - app/src/board/mockPaths.ts#mockAgentUri
+  - app/src/board/mockPaths.ts#mockAssetUri
+  - app/src/board/mockPaths.ts#mockBubbleInput
+  - app/src/board/mockPaths.ts#renderTemplate
+  - app/src/board/mockPaths.ts#brief
+  - app/src/board/mockPaths.ts#seedFrom
+  - app/src/Board.tsx#Board
+tests:
+  - tests/mock-agent.test.mjs#offers ten paths, each with a unique id, a name and an accent
+  - tests/mock-agent.test.mjs#names every path for what it produces, and says what that is
+  - tests/mock-agent.test.mjs#gives every path a thinking time and two lines, so the pause is seen
+  - tests/mock-agent.test.mjs#produces a conforming reply for every path, at both beats
+  - tests/mock-agent.test.mjs#splits the catalogue across figures and documents, so both assets are exercised
+  - tests/mock-agent.test.mjs#picks a path from a random source, clamped to the list
+  - tests/mock-agent.test.mjs#round-trips a path through its agent URI
+  - tests/mock-agent.test.mjs#reads a path out of an agent URI and nothing else out of any URL
+  - tests/mock-agent.test.mjs#makes one asset URI per turn and question, so a repeat is the same asset
+  - tests/mock-agent.test.mjs#shortens a long message rather than quoting a wall of it
+  - tests/mock-agent.test.mjs#fills a template from the three placeholders it has, and no more
+  - tests/mock-agent.test.mjs#seeds a picture from the message, so the same words redraw the same chart
+  - tests/mock-agent.test.mjs#names, tints and points a new Bubble at the path it was given
+  - tests/mock-agent.test.mjs#gives a new Bubble a path of its own when none was named
+  - tests/mock-agent.test.mjs#leaves the position, identity and agent of a loaded board alone

@@ -4,6 +4,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 
 import { readBoard, writeBoard } from './board-store.js';
 import { getContent, putContent } from './content-store.js';
+import { createMockRouter, matchMockRoute } from './mock-agent.js';
 
 const PORT = Number(process.env.PORT ?? 34001);
 const DEFAULT_DIST = resolve(process.cwd(), 'dist');
@@ -235,6 +236,17 @@ async function handleContent(req, res, id) {
   sendJson(res, 405, { error: 'method not allowed' });
 }
 
+/**
+ * The mock agent's route prefix, served by this same process.
+ *
+ * The board reaches an agent over HTTP and merges what comes back, so a demo agent only
+ * has to be *an agent* — and the cheapest honest place for one is the server the board is
+ * already talking to. It is reached through the ordinary proxy like any other agent, so
+ * nothing in the view knows it is a mock: the Bubble carries a real `config.agentUri` and
+ * the polling loop is unchanged. `docs/agent/mock-agent/behaviour.md` is the contract.
+ */
+const mock = createMockRouter();
+
 export function createBlackboardServer({ distDir = DEFAULT_DIST } = {}) {
   return createServer(async (req, res) => {
     try {
@@ -243,6 +255,10 @@ export function createBlackboardServer({ distDir = DEFAULT_DIST } = {}) {
       if (path === '/api/agent') return await handleAgent(req, res);
       const content = /^\/api\/content\/([^/]+)$/.exec(path);
       if (content) return await handleContent(req, res, decodeURIComponent(content[1]));
+      // The mock's two routes — its agent and the assets it serves — sit under `/api/mock/`,
+      // which is also what the dev proxy forwards wholesale, so a Bubble assigned a path
+      // reaches it in dev and in the built board through the same address.
+      if (matchMockRoute(path)) return await mock(req, res);
       if (path.startsWith('/api/')) return sendJson(res, 404, { error: 'unknown endpoint' });
       return await serveStatic(req, res, distDir);
     } catch (error) {
