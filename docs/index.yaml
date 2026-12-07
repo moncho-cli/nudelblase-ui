@@ -7,6 +7,7 @@ specs:
   - docs/board/bubble-document/spec.yaml
   - docs/board/document-normalisation/spec.yaml
   - docs/board/bubble-placement/spec.yaml
+  - docs/board/loose-asset/spec.yaml
   - docs/board/board-state-reducer/spec.yaml
   - docs/board/camera/spec.yaml
   - docs/board/agent-merge/spec.yaml

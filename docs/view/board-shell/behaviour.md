@@ -39,7 +39,7 @@ feeling like one surface rather than a thousand DOM nodes being nudged.
 ## The board is dragged, not read
 
 The board surface is where a drag pans the camera, so the browser's own text selection is
-switched off on the document (`app/src/styles.css`). Left on, a pan would sweep a highlight
+switched off on the document (`app/src/styles/tokens.css`). Left on, a pan would sweep a highlight
 through every Bubble's transcript as the pointer crossed it, which fights the gesture the
 surface exists for. Text fields opt back in, so the composer and the toolbar's inputs stay
 editable — the rule is on the whole document, and only the controls that are meant to be

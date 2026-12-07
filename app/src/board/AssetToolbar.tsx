@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Asset, Bubble } from './model.ts';
 
@@ -27,6 +27,15 @@ interface AssetToolbarProps {
   bubble: Bubble;
   onRemove: () => void;
   onDownload: () => void;
+  /** Dismiss the panel without touching the asset. */
+  onClose: () => void;
+  /**
+   * Where to put the panel, in the bubble's own coordinates: the point the asset's slot
+   * was pulled back to
+   * (`app/src/board/geometry.ts#assetPanelAnchor`). Inline, because only the geometry
+   * knows it — a CSS rule could not, since the slot moves with the asset count.
+   */
+  anchor: { x: number; y: number };
 }
 
 /** What a field will do once it is built, so a placeholder says what it is for. */
@@ -36,21 +45,70 @@ const PLACEHOLDERS: ReadonlyArray<{ label: string; hint: string }> = [
   { label: 'note', hint: 'a note an agent may attach' },
 ];
 
-export function AssetToolbar({ asset, bubble, onRemove, onDownload }: AssetToolbarProps) {
+export function AssetToolbar({
+  asset,
+  bubble,
+  onRemove,
+  onDownload,
+  onClose,
+  anchor,
+}: AssetToolbarProps) {
   // The download is an action, not a value, but it still has to say what happened:
   // a fetch that fails silently looks exactly like a button that does nothing.
   const [status, setStatus] = useState<'idle' | 'working' | 'failed'>('idle');
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   // A different asset is a different panel; nothing about the last one should linger.
   useEffect(() => setStatus('idle'), [asset.id]);
 
+  /**
+   * Close when the focus leaves the panel entirely.
+   *
+   * `relatedTarget` is the element about to receive focus, so the test is whether it is
+   * *inside* the panel: clicking from one button to the next fires `blur` and `focusout`
+   * on the way, and closing on those would make the panel vanish the moment it was used.
+   * A press on the board sends focus nowhere (`null`), which is exactly the dismissal
+   * this is for.
+   */
+  const onBlurCapture = (event: React.FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (next && panelRef.current?.contains(next)) return;
+    onClose();
+  };
+
   return (
-    <div className="asset-panel" style={{ ['--asset-tint' as string]: bubble.color }}>
+    <div
+      className="asset-panel"
+      ref={panelRef}
+      style={{
+        ['--asset-tint' as string]: bubble.color,
+        // `left`/`top` are the bubble's centre (50%) plus the anchor, and the translate
+        // back-centres the panel on that point. The panel's own size is not known here and
+        // does not need to be: centring it is what makes the anchor independent of which
+        // fields the panel happens to be showing.
+        left: `calc(50% + ${anchor.x}px)`,
+        top: `calc(50% + ${anchor.y}px)`,
+        transform: 'translate(-50%, -50%)',
+      }}
+      onBlurCapture={onBlurCapture}
+      // The panel answers its own pointer: without this a press on it reaches the board
+      // behind, which deselects the asset and unmounts the panel mid-click.
+      onPointerDown={(event) => event.stopPropagation()}
+    >
       <div className="asset-panel__head">
         <span className="asset-panel__title" title={asset.uri}>
           {asset.label}
         </span>
         <span className="asset-panel__kind">{asset.kind}</span>
+        <button
+          type="button"
+          className="asset-panel__close"
+          title="Close"
+          aria-label="Close asset settings"
+          onClick={onClose}
+        >
+          ×
+        </button>
       </div>
 
       <dl className="asset-panel__facts">

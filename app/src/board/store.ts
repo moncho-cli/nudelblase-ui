@@ -13,7 +13,7 @@
  */
 import { createAsset, createBubble, createMessage } from './factory.ts';
 import type { CreateAssetInput, CreateBubbleInput } from './factory.ts';
-import { bubbleBounds, isVisible } from './geometry.ts';
+import { LOOSE_TILE, bubbleBounds, isVisible } from './geometry.ts';
 import type { Bounds } from './geometry.ts';
 import {
   clamp,
@@ -25,6 +25,7 @@ import {
   type BubbleConfig,
   type Camera,
   type LevelOfDetail,
+  type LooseAsset,
   type MessageRole,
 } from './model.ts';
 import { mergeAgentReply, type AgentBubblePatch } from './merge.ts';
@@ -54,6 +55,15 @@ export type BoardAction =
   | { type: 'message'; id: string; role: MessageRole; text: string }
   | { type: 'addAsset'; id: string; input: CreateAssetInput }
   | { type: 'removeAsset'; id: string; assetId: string }
+  /** Drop an asset onto the board, taking it out of the Bubble that held it. */
+  | { type: 'detachAsset'; id: string; assetId: string; x: number; y: number }
+  /** Move a loose asset to a new spot on the board. */
+  | { type: 'moveLooseAsset'; assetId: string; x: number; y: number }
+  /** Put a loose asset into a Bubble, where it becomes one of that Bubble's own. */
+  | { type: 'attachAsset'; assetId: string; id: string }
+  /** Drop an asset on the board that never belonged to a Bubble. */
+  | { type: 'dropAsset'; input: CreateAssetInput; x: number; y: number }
+  | { type: 'removeLooseAsset'; assetId: string }
   | { type: 'agentStart'; id: string }
   | { type: 'agentResult'; id: string; patch: AgentBubblePatch }
   | { type: 'agentError'; id: string; message: string };
@@ -181,11 +191,84 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         assets: [...bubble.assets, createAsset(action.input)],
       }));
 
-    case 'removeAsset':
-      return withBubble(state, action.id, (bubble) => {
-        const assets = bubble.assets.filter((asset: Asset) => asset.id !== action.assetId);
-        return assets.length === bubble.assets.length ? bubble : { ...bubble, assets };
-      });
+  case 'removeAsset':
+    return withBubble(state, action.id, (bubble) => {
+      const assets = bubble.assets.filter((asset: Asset) => asset.id !== action.assetId);
+      return assets.length === bubble.assets.length ? bubble : { ...bubble, assets };
+    });
+
+  case 'detachAsset': {
+    // One action, not two: the asset leaves its Bubble *and* arrives on the board, so
+    // there is no instant in which a render could show it in both places or neither.
+    const bubble = state.board.objects.find((candidate) => candidate.id === action.id);
+    if (!bubble) return state;
+    const asset = bubble.assets.find((candidate) => candidate.id === action.assetId);
+    if (!asset) return state;
+
+    return {
+      ...state,
+      board: {
+        ...state.board,
+        objects: state.board.objects.map((candidate) =>
+          candidate.id === action.id
+            ? { ...candidate, assets: candidate.assets.filter((a) => a.id !== action.assetId) }
+            : candidate,
+        ),
+        looseAssets: [...state.board.looseAssets, { ...asset, x: action.x, y: action.y }],
+      },
+    };
+  }
+
+  case 'moveLooseAsset': {
+    const index = state.board.looseAssets.findIndex((asset) => asset.id === action.assetId);
+    if (index === -1) return state;
+    const current = state.board.looseAssets[index];
+    if (current.x === action.x && current.y === action.y) return state;
+    const looseAssets = [...state.board.looseAssets];
+    looseAssets[index] = { ...current, x: action.x, y: action.y };
+    return { ...state, board: { ...state.board, looseAssets } };
+  }
+
+  case 'attachAsset': {
+    const asset = state.board.looseAssets.find((candidate) => candidate.id === action.assetId);
+    const bubble = state.board.objects.find((candidate) => candidate.id === action.id);
+    if (!asset || !bubble) return state;
+
+    // The board position is dropped on the way in: inside a Bubble, where an asset sits
+    // is a fact about its index on the ring, not a coordinate that could disagree with
+    // the ring that draws it.
+    const { x: _x, y: _y, ...protocolAsset } = asset;
+    return {
+      ...state,
+      board: {
+        ...state.board,
+        objects: state.board.objects.map((candidate) =>
+          candidate.id === action.id
+            ? { ...candidate, assets: [...candidate.assets, protocolAsset] }
+            : candidate,
+        ),
+        looseAssets: state.board.looseAssets.filter((a) => a.id !== action.assetId),
+      },
+    };
+  }
+
+  case 'dropAsset':
+    return {
+      ...state,
+      board: {
+        ...state.board,
+        looseAssets: [
+          ...state.board.looseAssets,
+          { ...createAsset(action.input), x: action.x, y: action.y },
+        ],
+      },
+    };
+
+  case 'removeLooseAsset': {
+    const looseAssets = state.board.looseAssets.filter((a) => a.id !== action.assetId);
+    if (looseAssets.length === state.board.looseAssets.length) return state;
+    return { ...state, board: { ...state.board, looseAssets } };
+  }
 
     case 'agentStart':
       return withBubble(state, action.id, (bubble) =>
@@ -224,4 +307,21 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
  */
 export function visibleBubbles(board: Board, view: Bounds): Bubble[] {
   return board.objects.filter((bubble) => isVisible(bubbleBounds(bubble), view));
+}
+
+/**
+ * Loose assets worth mounting: those whose tile touches the visible world rectangle.
+ *
+ * The tile is one `LOOSE_TILE` square centred on the asset, which is the same size the
+ * renderer draws — a cull that guessed a smaller box would drop an asset whose edge was
+ * still on screen.
+ */
+export function visibleLooseAssets(board: Board, view: Bounds): LooseAsset[] {
+  const half = LOOSE_TILE / 2;
+  return board.looseAssets.filter((asset) =>
+    isVisible(
+      { minX: asset.x - half, minY: asset.y - half, maxX: asset.x + half, maxY: asset.y + half },
+      view,
+    ),
+  );
 }

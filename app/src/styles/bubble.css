@@ -1,0 +1,291 @@
+/* ---------------------------------------------------------------- bubble */
+
+/* A Bubble is a *room*, not a panel. Its extent is a dashed circle and the board
+   shows through it; what the user reads is the conversation card inside. Filling the
+   disc would put the transcript in competition with its own background, and would
+   make the Bubble look like an object rather than a boundary. The circle is sized
+   inline from the asset count, so nothing here fixes a size. */
+.bubble {
+  /* The containing block for the card and the icon slots, whose inline `left`/`top` are
+     measured from the circle's *centre* with `50%` plus an offset. */
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  cursor: default;
+}
+
+.bubble__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--bubble-tint) 34%, transparent);
+  pointer-events: none;
+}
+
+.bubble.is-selected .bubble__ring {
+  border-color: color-mix(in srgb, var(--bubble-tint) 62%, transparent);
+}
+
+/* The room inside the rim. Not a layout: a coordinate space. The card is anchored by its
+   bottom-right corner to the centre, and each icon is placed from its angle
+   (`app/src/board/geometry.ts#assetSlot`), so neither depends on a flow the other
+   would have to be kept in step with. Percentages in the icons' `left`/`top` resolve
+   against this box, which is why the icon offsets can be measured from the centre.
+
+   It does not clip. The icons are kept inside the rim by the geometry that places
+   them, and a clip here would cut the asset panel that opens at the selection too. */
+.bubble__inner {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+/* The conversation card: its bottom-right corner on the circle's centre, sized by
+   `cardWidthFor`/`cardHeightFor`, so it fills the up-left quadrant without its far
+   corner reaching the rim.
+
+   It is `position: relative` because it is the containing block for `.toolbar`: the
+   panel's `left: 100%` / `top: 50%` are the card's own right edge and middle, which
+   is what "just beside the Bubble" means.
+
+   It keeps the panel treatment — fill, border, shadow — because it is the object the
+   user reads, and it scrolls its own transcript rather than growing without bound. */
+/* Placed by its bottom-right corner, which the geometry puts on the circle's centre — so
+   the card grows up and to the left, into the room the circle has. `position: absolute`
+   also keeps it the containing block for `.toolbar`, anchored to its right edge. */
+.bubble__inner > .bubble__card {
+  position: absolute;
+  box-sizing: border-box;
+  /* The card must not be shrunk by the flex rules the panel below uses: it has a height
+     of its own now, and the transcript is what flexes. */
+  flex: none;
+}
+
+/* One asset's slot on the ring. The geometry hands the icon's centre as an offset from
+   the circle's own centre, and this is where that becomes a box: `left`/`top` place the
+   slot's top-left corner, so half a tile is taken back to centre it on the point. */
+.bubble__slot {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bubble__slot > .asset {
+  pointer-events: auto;
+}
+
+/* The card's own box: a panel the user reads, scrolling its transcript rather than
+   growing without bound. Its `max-height` is set inline from `cardHeightFor`, which is
+   what keeps it clear of the icons on the ring. */
+.bubble__card {
+  /* The containing block for `.toolbar`, which is anchored at `left: 100%` — the card's
+     own right edge. Without this those percentages resolve against `.bubble__inner`, and
+     the panel lands somewhere other than beside the card. */
+  position: relative;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--board-panel) 100%, var(--bubble-tint) 6%);
+  border: 1px solid var(--board-edge);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 18px 42px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  /* Visible, not hidden: `.toolbar` is anchored at `left: 100%` — just *outside* the
+     card's right edge — so a clipping card removes the panel from the board entirely.
+     Overflow is already handled inside: the card has a fixed height, and the transcript
+     list is the flex child that absorbs it and scrolls. */
+  overflow: visible;
+}
+
+.bubble.is-selected .bubble__card {
+  border-color: color-mix(in srgb, var(--bubble-tint) 70%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--bubble-tint) 40%, transparent),
+    0 18px 42px rgba(0, 0, 0, 0.5);
+}
+
+.bubble--dots {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bubble-tint);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bubble-tint) 22%, transparent);
+  opacity: 0.85;
+}
+
+.bubble.is-selected.bubble--dots {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--bubble-tint) 34%, transparent);
+  opacity: 1;
+}
+
+/* The selected Bubble, and so its editing panel, paints above everything else.
+   The z-index has to sit on the Bubble rather than on the panel: every `.bubble`
+   carries a transform, so each is its own stacking context and a z-index inside
+   one could never lift it above a neighbouring Bubble. Raising the Bubble raises
+   its panel with it — the panel may cover other Bubbles, but never its own. */
+.bubble.is-selected {
+  z-index: 3;
+}
+
+/* The Bubble's grab surface: the whole title bar, the card's full width, so the
+   target is forgiving without the board growing a control it does not need. The
+   negative margins let the bar reach the card's own top and side edges — it is an
+   overriding strip over the card, not a box inset within it — while the padding
+   restores the title's place and keeps the 8px gap the old margin provided.
+
+   The cursor and the inverted colours are the entire affordance: `grab` says the
+   surface can be taken hold of, the inversion says which surface answered, and
+   `:active` holds that inversion for exactly as long as the press does — which is
+   the drag, so the colours stay flipped while the Bubble follows the pointer. */
+.bubble__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: -12px -14px 0;
+  padding: 12px 14px 8px;
+  cursor: grab;
+}
+
+.bubble__head:active {
+  cursor: grabbing;
+}
+
+.bubble__head:hover,
+.bubble__head:active {
+  background: var(--bubble-tint);
+}
+
+/* Inverted means ink on tint, so every colour inside the bar has to follow: the
+   title, the asset count, and the agent dot, which would otherwise be the same
+   colour as the background it now sits on. The working pulse stays its own colour,
+   which stays legible either way. */
+.bubble__head:hover .bubble__title,
+.bubble__head:hover .bubble__meta,
+.bubble__head:active .bubble__title,
+.bubble__head:active .bubble__meta {
+  color: var(--board-bg);
+}
+
+.bubble__head:hover .bubble__agent-dot,
+.bubble__head:active .bubble__agent-dot {
+  background: var(--board-bg);
+}
+
+.bubble__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--bubble-tint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubble__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--board-dim);
+  white-space: nowrap;
+}
+
+.bubble__pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--board-warn);
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* The conversation. Slim by design: a few lines, newest at the bottom. */
+.bubble__conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  scrollbar-width: thin;
+}
+
+.bubble__empty,
+.bubble__latest {
+  margin: 0;
+  color: var(--board-dim);
+  font-style: italic;
+  font-size: 12.5px;
+}
+
+.bubble__latest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: normal;
+}
+
+.msg {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.msg--user {
+  background: color-mix(in srgb, var(--bubble-tint) 20%, transparent);
+  color: var(--board-ink);
+  align-self: flex-end;
+}
+
+.msg--agent {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--board-ink);
+  align-self: flex-start;
+}
+
+.msg--system {
+  color: var(--board-dim);
+  font-size: 11.5px;
+  align-self: center;
+}
+
+  .bubble__agent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bubble-tint);
+  opacity: 0.6;
+}
+
+.bubble__error {
+  margin: 6px 0 0;
+  font-size: 10.5px;
+  color: var(--board-bad);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubble--compact .bubble__card {
+  opacity: 0.92;
+}

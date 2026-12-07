@@ -1,0 +1,34 @@
+/* ------------------------------------------------------------------ board */
+
+.board {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+}
+
+/* The interactive plane. Its own background is the dot grid, which is cheap
+   because only its offset and spacing change as the camera moves. */
+.board__surface {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+
+.board__surface:active {
+  cursor: grabbing;
+}
+
+/* The single transformed layer every Bubble lives in. Because the transform
+   sits here, panning and zooming is one composited move instead of a layout
+   pass over every mounted Bubble. */
+.board__layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+

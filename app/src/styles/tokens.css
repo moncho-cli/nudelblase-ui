@@ -1,0 +1,53 @@
+:root {
+  color-scheme: dark;
+
+  --board-ink: #eceef3;
+  --board-dim: #8e919c;
+  --board-bg: #0f1014;
+  --board-panel: rgba(24, 26, 33, 0.82);
+  --board-line: rgba(255, 255, 255, 0.1);
+  --board-edge: rgba(255, 255, 255, 0.14);
+  --board-accent: #6f8cff;
+  --board-warn: #ffb454;
+  --board-bad: #ff6b6b;
+
+  --bubble-tint: var(--board-accent);
+  --asset-tint: var(--board-accent);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--board-bg);
+  color: var(--board-ink);
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  /* The board is dragged, not read: a drag across the surface must pan the
+     camera, never sweep a selection through every Bubble's transcript. Text
+     fields opt back in below, so the composer stays editable. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}

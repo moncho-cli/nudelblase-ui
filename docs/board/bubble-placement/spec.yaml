@@ -17,7 +17,9 @@ code:
   - app/src/board/geometry.ts#RING_TILE
   - app/src/board/geometry.ts#RING_GAP
   - app/src/board/geometry.ts#RING_RADIUS_RATIO
-  - app/src/board/geometry.ts#CARD_ANCHOR_RATIO
+  - app/src/board/geometry.ts#CARD_ANCHOR
+  - app/src/board/geometry.ts#CARD_WIDTH_RATIO
+  - app/src/board/geometry.ts#CARD_HEIGHT_RATIO
   - app/src/board/geometry.ts#CARD_PAD
   - app/src/board/geometry.ts#MIN_RADIUS
   - app/src/board/geometry.ts#bubbleBounds
@@ -29,6 +31,9 @@ code:
   - app/src/board/BubbleView.tsx#BubbleView
 tests:
   - tests/board-model.test.mjs#grows the circle as assets arrive, without ever shrinking it
+  - tests/board-model.test.mjs#anchors the card by its bottom-right corner at the centre
+  - tests/board-model.test.mjs#keeps the card’s far corner inside the rim at every size
+  - tests/board-model.test.mjs#gives the card the width the Bubble asked for, not a fraction of it
   - tests/board-model.test.mjs#keeps every icon off the card, at every count, for the real bubble
   - tests/board-model.test.mjs#spreads the assets symmetrically about the arc, never on its ends
   - tests/board-model.test.mjs#measures the free arc from the card, so a wider card leaves less room

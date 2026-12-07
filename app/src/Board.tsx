@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AssetToolbar } from './board/AssetToolbar.tsx';
+import { LooseAssetView } from './board/LooseAssetView.tsx';
 import { BubbleView, type BubbleHandlers } from './board/BubbleView.tsx';
 import { fitCamera, gridStyle, layerTransform, zoomAbout, zoomBy } from './board/camera.ts';
-import { boardBounds, screenToBoard, viewportBounds } from './board/geometry.ts';
+import { boardBounds, bubbleAt, screenToBoard, viewportBounds } from './board/geometry.ts';
 import { createAsset, newId } from './board/factory.ts';
 import { useAgentPolling } from './board/useAgentPolling.ts';
 import { useBoard } from './board/useBoard.ts';
 import { useElementSize } from './board/useElementSize.ts';
 import { uploadAssetFile } from './board/uploadStore.ts';
-import { visibleBubbles } from './board/store.ts';
+import { visibleBubbles, visibleLooseAssets } from './board/store.ts';
 import type { Asset, Bubble } from './board/model.ts';
 
 /**
@@ -71,7 +72,14 @@ export function Board() {
 
   const dragRef = useRef<
     | { kind: 'bubble'; id: string; offsetX: number; offsetY: number }
+    // An asset inside a Bubble. It is dragged but *not* moved while the pointer is down:
+    // where it sits inside a Bubble is its index on the ring, so there is no position to
+    // update mid-drag. What the drag decides is where it is let go — back on the ring, or
+    // off onto the board.
     | { kind: 'asset'; id: string; assetId: string }
+    // An asset already loose. This one does follow the pointer, because a loose asset has
+    // a position of its own and dragging it is how that position is chosen.
+    | { kind: 'loose'; assetId: string; offsetX: number; offsetY: number }
     | null
   >(null);
   const panRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
@@ -102,6 +110,17 @@ export function Board() {
       const camera = cameraRef.current;
       const drag = dragRef.current;
 
+      if (drag?.kind === 'loose') {
+        const point = boardPoint(event.clientX, event.clientY);
+        dispatch({
+          type: 'moveLooseAsset',
+          assetId: drag.assetId,
+          x: point.x + drag.offsetX,
+          y: point.y + drag.offsetY,
+        });
+        return;
+      }
+
       if (drag?.kind === 'bubble') {
         const point = boardPoint(event.clientX, event.clientY);
         dispatch({
@@ -124,10 +143,32 @@ export function Board() {
     [board.objects, boardPoint, dispatch],
   );
 
-  const endGesture = useCallback(() => {
-    panRef.current = null;
-    dragRef.current = null;
-  }, []);
+  /**
+   * A gesture ending. For an asset dragged out of a Bubble this is the moment the drop
+   * is decided: let go over a Bubble and it stays there; let go anywhere else and it
+   * becomes a loose asset at that spot.
+   */
+  const endGesture = useCallback(
+    (event?: { clientX: number; clientY: number }) => {
+      const drag = dragRef.current;
+      panRef.current = null;
+      dragRef.current = null;
+
+      if (!drag || drag.kind !== 'asset' || !event) return;
+      const point = boardPoint(event.clientX, event.clientY);
+      const target = bubbleAt(point, boardRef.current.objects);
+
+      if (target && target.id !== drag.id) {
+        // Taken in by another Bubble — but only once it is *pulled off* the one it is in,
+        // so a stray pointerup on its own Bubble leaves it exactly where it was.
+        dispatch({ type: 'detachAsset', id: drag.id, assetId: drag.assetId, x: point.x, y: point.y });
+        dispatch({ type: 'attachAsset', assetId: drag.assetId, id: target.id });
+      } else if (!target) {
+        dispatch({ type: 'detachAsset', id: drag.id, assetId: drag.assetId, x: point.x, y: point.y });
+      }
+    },
+    [boardPoint, dispatch],
+  );
 
   // ---- zooming -------------------------------------------------------------
   useEffect(() => {
@@ -181,6 +222,7 @@ export function Board() {
     () => viewportBounds(camera, viewport.width, viewport.height),
     [camera, viewport],
   );
+  const loose = useMemo(() => visibleLooseAssets(board, viewBounds), [board, viewBounds]);
   const visible = useMemo(() => visibleBubbles(board, viewBounds), [board, viewBounds]);
 
   // Bubble lookup for the stable drag handler, without rebuilding it per render.
@@ -234,23 +276,52 @@ export function Board() {
           dispatch({ type: 'removeAsset', id: bubbleId, assetId });
           setSelectedAssetId(null);
         },
-        dragStart: (bubbleId: string, assetId: string) => {
-          dragRef.current = { kind: 'asset', id: bubbleId, assetId };
-        },
-      }),
-      [dispatch],
-    );
+      dragStart: (bubbleId: string, assetId: string) => {
+        dragRef.current = { kind: 'asset', id: bubbleId, assetId };
+      },
+    }),
+    [dispatch],
+  );
+
+  // The handlers for an asset that is already loose. Separate from `assetHandlers`
+  // because the drag means something different: inside a Bubble there is no position to
+  // follow, and out here the position *is* the drag.
+  const looseHandlers = useMemo(
+    () => ({
+      select: (assetId: string) => setSelectedAssetId(assetId),
+      dragStart: (assetId: string, event: React.PointerEvent) => {
+        const asset = boardRef.current.looseAssets.find((candidate) => candidate.id === assetId);
+        if (!asset) return;
+        const point = boardPoint(event.clientX, event.clientY);
+        // The grab offset is what keeps the tile from jumping under the pointer: the
+        // drag moves the asset by the pointer's delta, not to the pointer.
+        dragRef.current = {
+          kind: 'loose',
+          assetId,
+          offsetX: asset.x - point.x,
+          offsetY: asset.y - point.y,
+        };
+      },
+      remove: (assetId: string) => {
+        dispatch({ type: 'removeLooseAsset', assetId });
+        setSelectedAssetId(null);
+      },
+    }),
+    [boardPoint, dispatch],
+  );
 
     // The selected asset's own config panel. Built per Bubble because a panel is
     // rendered inside the rim of the Bubble that holds the asset, so it inherits that
     // Bubble's tint and its position in the paint order.
     const renderAssetPanel = useCallback(
-      (bubble: Bubble) => (asset: Asset) => (
+      (bubble: Bubble) => (asset: Asset, anchor: { x: number; y: number }) => (
         <AssetToolbar
           asset={asset}
           bubble={bubble}
+          anchor={anchor}
           onRemove={() => assetHandlers.remove(bubble.id, asset.id)}
           onDownload={() => downloadAsset(asset)}
+          onClose={() => setSelectedAssetId(null)}
         />
       ),
       [assetHandlers],
@@ -269,11 +340,34 @@ export function Board() {
       if (files.length === 0) return;
 
         const point = boardPoint(event.clientX, event.clientY);
-        // An asset needs a Bubble to live in, so the drop is routed to the nearest
-        // one. Dropping directly onto a Bubble picks that Bubble, because it is by
-        // definition the closest to the drop point.
-        const target = nearestBubble(boardRef.current.objects, point)?.id;
-        if (!target) return;
+        // A file dropped on a Bubble belongs to it; one dropped on empty board belongs to
+        // nothing, which is a thing the board can now hold. The target is the Bubble the
+        // point is actually *inside*, not the nearest one: making every drop attach to
+        // something would leave no way to put an asset loose at all.
+        const target = bubbleAt(point, boardRef.current.objects)?.id;
+
+        if (!target) {
+          for (const file of files) {
+            const id = newId('ast');
+            void uploadAssetFile(id, file)
+              .then((uri) => {
+                dispatch({
+                  type: 'dropAsset',
+                  x: point.x,
+                  y: point.y,
+                  input: createAsset({
+                    uri,
+                    label: file.name,
+                    mediaType: file.type || undefined,
+                    bytes: file.size,
+                    source: 'user',
+                  }),
+                });
+              })
+              .catch(() => {});
+          }
+          return;
+        }
 
         for (const file of files) {
           const id = newId('ast');
@@ -317,8 +411,8 @@ export function Board() {
         }}
         onPointerDown={onPointerDownSurface}
         onPointerMove={onPointerMoveSurface}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
+            onPointerUp={(event) => endGesture(event)}
+            onPointerCancel={endGesture}
         onDoubleClick={(event) => {
           const point = boardPoint(event.clientX, event.clientY);
           dispatch({
@@ -331,8 +425,18 @@ export function Board() {
         onDrop={(event) => onDrop(event)}
         onContextMenu={(event) => event.preventDefault()}
       >
-        <div className="board__layer" style={{ transform }}>
-          {visible.map((bubble: Bubble) => (
+          <div className="board__layer" style={{ transform }}>
+            {loose.map((asset) => (
+              <LooseAssetView
+                key={asset.id}
+                asset={asset}
+                board={board}
+                selected={selectedAssetId === asset.id}
+                handlers={looseHandlers}
+              />
+            ))}
+
+            {visible.map((bubble: Bubble) => (
             <BubbleView
               key={bubble.id}
               bubble={bubble}
@@ -366,20 +470,6 @@ export function Board() {
       />
     </div>
   );
-}
-
-/** The closest Bubble to a board point, used to route a drop on empty space. */
-function nearestBubble(bubbles: Bubble[], point: { x: number; y: number }): Bubble | undefined {
-  let best: Bubble | undefined;
-  let bestDistance = Infinity;
-  for (const bubble of bubbles) {
-    const distance = (bubble.x - point.x) ** 2 + (bubble.y - point.y) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = bubble;
-    }
-  }
-  return best;
 }
 
 interface BoardHudProps {

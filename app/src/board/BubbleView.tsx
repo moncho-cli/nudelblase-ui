@@ -5,9 +5,9 @@ import { BubbleToolbar } from './BubbleToolbar.tsx';
 import { ConversationPanel } from './ConversationPanel.tsx';
 import {
   RING_TILE,
+  assetPanelAnchor,
   assetSlot,
   bubbleRadius,
-  cardCorner,
   cardHeightFor,
   cardWidthFor,
   freeArc,
@@ -54,13 +54,13 @@ interface BubbleViewProps {
   lod: LevelOfDetail;
   selected: boolean;
   selectedAssetId: string | null;
-  /**
-   * The board's config panel for the selected asset. A function of the asset because
-   * the panel is built per Bubble — it is rendered inside the rim, so it inherits
-   * that Bubble's tint and its place in the paint order — and `undefined` when the
-   * board has no panel to offer, which is what keeps this component testable alone.
-   */
-  assetPanel?: (asset: Asset) => React.ReactNode;
+    /**
+     * The board's config panel for the selected asset, given the asset and the point to
+     * anchor it at. The point is resolved here because it needs this Bubble's geometry —
+     * the asset's slot and the radius — so the panel can sit beside its own icon. `undefined`
+     * when the board has no panel to offer, which is what keeps this component testable alone.
+     */
+    assetPanel?: (asset: Asset, anchor: { x: number; y: number }) => React.ReactNode;
   handlers: BubbleHandlers;
 }
 
@@ -79,12 +79,10 @@ function BubbleViewImpl({
   const radius = bubbleRadius(count, bubble.width);
   const diameter = Math.round(radius * 2);
   const cardWidth = cardWidthFor(bubble.width, radius);
-  // The corner, not a bounding-box inset: at half the radius on each axis it sits inside
-  // the rim, where a box corner would have been outside it.
-  const corner = cardCorner(radius);
+  const cardHeight = cardHeightFor(radius);
   // The arc is *measured* from the card's footprint rather than assumed, so a wide card
   // narrows the ring's room instead of having its assets laid out underneath it.
-  const arc = freeArc(radius, cardWidth, cardHeightFor(radius));
+  const arc = freeArc(radius, cardWidth, cardHeight);
 
   const { messages } = bubble.conversation;
   const latest = messages[messages.length - 1];
@@ -92,7 +90,16 @@ function BubbleViewImpl({
   const placement = `translate(${bubble.x}px, ${bubble.y}px) translate(-50%, -50%)`;
   const tint = { ['--bubble-tint' as string]: bubble.color };
 
-  const selectedAsset = bubble.assets.find((asset) => asset.id === selectedAssetId);
+  // The panel belongs to one asset, so it is anchored to *that asset's* slot rather than
+  // to the circle. Resolving the slot here — from the same `assetSlot` the tile is drawn
+  // with — is what keeps the panel beside its own icon instead of at a fixed spot on the
+  // rim, which is where it used to land: nowhere near the thing it described.
+  const selectedIndex = bubble.assets.findIndex((asset) => asset.id === selectedAssetId);
+  const selectedAsset = selectedIndex === -1 ? undefined : bubble.assets[selectedIndex];
+  const panelAnchor =
+    selectedIndex === -1
+      ? null
+      : assetPanelAnchor(assetSlot(selectedIndex, count, arc, radius), radius);
 
   // At the coarsest level a Bubble is one dot: a board of thousands must render
   // as thousands of tiny nodes, not thousands of circles.
@@ -140,12 +147,15 @@ function BubbleViewImpl({
             its own and never reaches this one, so an asset can be dragged out. */}
         <div
           className="bubble__card"
-          style={{
-            width: cardWidth,
-            maxHeight: cardHeightFor(radius),
-            left: `calc(50% + ${corner.x}px)`,
-            top: `calc(50% + ${corner.y}px)`,
-          }}
+            style={{
+              width: cardWidth,
+              height: cardHeight,
+              // The bubble's own centre, which is where the card's bottom-right corner
+              // sits. `right`/`bottom` pin it there, so the card grows up and to the left
+              // — the direction with room — rather than down over the ring.
+              right: '50%',
+              bottom: '50%',
+            }}
         >
           <header
             className="bubble__head"
@@ -230,7 +240,7 @@ function BubbleViewImpl({
         {/* The asset's own panel, shown for the selected asset only, exactly as the
             Bubble's is shown for the selected Bubble. It sits outside the card so the
             card's own clipping cannot hide it. */}
-        {selectedAsset && assetPanel?.(selectedAsset)}
+        {selectedAsset && panelAnchor && assetPanel?.(selectedAsset, panelAnchor)}
       </div>
     </div>
   );

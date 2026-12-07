@@ -1,0 +1,384 @@
+/* ---------------------------------------------------------------- assets */
+
+/* An asset is dragged on its own — by its body, around its Bubble rather than across
+   the board — so it wears the same grip as the title bar: `grab` says the surface can
+   be taken hold of, and `:active` holds `grabbing` for exactly as long as the drag does.
+   The remove button is a click rather than a drag, so it keeps the pointer below. */
+/* An asset is an icon in the Bubble's room: a small grid item beside the
+   conversation card, not a box with coordinates of its own. It keeps the grab grip
+   — an icon can be dragged onto another Bubble, or off onto the board — and it must
+   paint above its neighbours while selected, which is where the z-index comes from. */
+.asset {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  cursor: grab;
+  /* A grid item stretches to its cell by default, so a short icon beside a tall one
+     would grow a background it does not need. Each keeps its own height. */
+  align-self: start;
+  justify-self: center;
+}
+
+.asset:active {
+  cursor: grabbing;
+}
+
+.asset.is-selected {
+  z-index: 1;
+}
+
+/* The icon itself: a small rounded mark, sized well under the tile slot the
+   geometry counts, so the assets read as marks inside the circle rather than cards
+   filling it. */
+.asset__body {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(10, 11, 14, 0.72);
+  border: 1px solid color-mix(in srgb, var(--asset-tint) 40%, var(--board-edge));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.asset--image .asset__body img,
+.asset--video .asset__body video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.asset--audio .asset__body audio {
+  width: 40px;
+}
+
+.asset__glyph {
+  font-size: 12px;
+  color: var(--asset-tint);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.asset__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 140px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(10, 11, 14, 0.7);
+  font-size: 10.5px;
+  color: var(--board-dim);
+}
+
+.asset__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset__badge {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--board-warn) 26%, transparent);
+  color: var(--board-warn);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.asset.is-selected .asset__body {
+  border-color: var(--asset-tint);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--asset-tint) 45%, transparent),
+    0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.asset__remove {
+  position: absolute;
+  /* Inside the tile's own box, not straddling its corner. At `-7px` the button sat
+     over the neighbouring tile in the grid, so the cross nearest a tile belonged to
+     the tile before it — clicking it removed the wrong asset. */
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 50%;
+  border: 1px solid var(--board-edge);
+  background: #1b1d24;
+  color: var(--board-dim);
+  line-height: 1;
+  font-size: 14px;
+}
+
+.asset__remove:hover {
+  color: var(--board-bad);
+  border-color: var(--board-bad);
+}
+
+/* ------------------------------------------------------------ loose asset */
+
+/* An asset belonging to no Bubble. It sits on the board rather than in a circle, so it
+   carries the panel treatment the board uses for things that are objects in their own
+   right — the tile is the only thing telling the user where a drop landed, and a border
+   that matches the Bubble rim would read as part of a Bubble that is not there. */
+.loose {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--board-panel);
+  border: 1px dashed var(--board-edge);
+  backdrop-filter: blur(6px);
+  cursor: grab;
+  touch-action: none;
+}
+
+.loose:active {
+  cursor: grabbing;
+}
+
+.loose.is-selected {
+  border-style: solid;
+  border-color: var(--board-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--board-accent) 26%, transparent);
+  z-index: 2;
+}
+
+.loose__body {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.loose__body img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.loose__glyph {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--board-dim);
+}
+
+.loose__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 10px;
+  color: var(--board-dim);
+}
+
+.loose__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loose__badge {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--board-bad) 26%, transparent);
+  color: var(--board-bad);
+}
+
+.loose__remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1px solid var(--board-edge);
+  background: var(--board-panel);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.loose__remove:hover {
+  color: var(--board-bad);
+  border-color: var(--board-bad);
+}
+
+/* The selected asset's own config panel. It is rendered inside the rim, beside the
+   card, so it reads as belonging to this Bubble — and it is outside the card itself,
+   whose own clipping is what would otherwise hide it. */
+.asset-panel {
+  /* Positioned inline, from the geometry: `left`/`top` are the asset's own slot pulled
+     back towards the centre, and the panel is centred on that point by a transform the
+     component sets. Nothing about the position can live here — the slot moves with the
+     asset count, which no static rule can know. */
+  position: absolute;
+  z-index: 6;
+  width: max-content;
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* Room on the left for the labels, which are the longest thing in the panel: the
+     default 10px left the `source`/`uri`/`size` column jammed against the border. */
+  padding: 10px 12px 10px 18px;
+  border-radius: 11px;
+  background: var(--board-panel);
+  border: 1px solid color-mix(in srgb, var(--asset-tint) 45%, var(--board-edge));
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  font-size: 11px;
+  cursor: default;
+}
+
+.asset-panel__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  /* The title takes the slack, so the kind badge and the close cross stay hard right
+     whatever the label's length. */
+  padding-right: 18px;
+}
+
+.asset-panel__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--asset-tint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sits in the panel's own top-right corner, absolutely rather than in the head's flow:
+   the head is a baseline row, and a control that should line up with the title's cap
+   height does not. */
+.asset-panel__close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--board-dim);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.asset-panel__close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--board-edge);
+  color: var(--board-ink);
+}
+
+.asset-panel__kind {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--asset-tint) 22%, transparent);
+  color: var(--board-ink);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.asset-panel__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  color: var(--board-dim);
+}
+
+.asset-panel__facts dt {
+  text-transform: uppercase;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+
+.asset-panel__facts dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--board-ink);
+}
+
+/* Placeholders, not controls: disabled so they cannot be typed into, and dimmed so
+   they read as planned rather than broken. */
+.asset-panel__stubs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  opacity: 0.55;
+}
+
+.asset-panel__stub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.asset-panel__stub input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px dashed var(--board-edge);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--board-dim);
+  font: inherit;
+  font-size: 10.5px;
+}
+
+.asset-panel__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.asset-panel__actions button {
+  flex: 1;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--board-edge);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+}
+
+.asset-panel__actions button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.asset-panel__danger:hover {
+  color: var(--board-bad);
+  border-color: var(--board-bad);
+}
+
+.asset-panel__hint {
+  margin: 0;
+  color: var(--board-bad);
+  font-size: 10.5px;
+}

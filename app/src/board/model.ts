@@ -20,6 +20,7 @@
  */
 import {
   DEFAULT_PROTOCOL_CONFIG,
+  type Asset,
   type Nudelblase,
   type ProtocolConfig,
   type ViewConfig,
@@ -122,12 +123,39 @@ export interface BoardConfig {
   background: string;
 }
 
+/**
+ * An asset that belongs to no Bubble: it sits on the board itself.
+ *
+ * The protocol's `Asset` is positioned *relative* — an `angle` and a `distance` from a
+ * nudelblase's centre — so it has nowhere to be once there is no centre to be relative
+ * to. A loose asset therefore states its own position, and `x`/`y` are what make it a
+ * different thing from an `Asset` rather than an `Asset` with unused fields.
+ *
+ * The relative fields are still carried, untouched. An asset keeps its whole shape
+ * when it moves between the board and a Bubble, so attaching one is never a translation
+ * that could lose a field the protocol defined.
+ */
+export type LooseAsset = Asset & {
+  /** Position on the plane, in board px — the tile's centre. */
+  x: number;
+  y: number;
+};
+
 /** The board document: many nudelblases on one infinite plane. Not protocol. */
 export interface Board {
   version: number;
   camera: Camera;
   config: BoardConfig;
+  /**
+   * The nudelblases, and the assets that belong to none of them.
+   *
+   * `objects` is the protocol's array and stays Bubbles only; loose assets are the
+   * board's own idea of a thing on the plane that is not a nudelblase, so they live
+   * beside it rather than in it. Keeping them out is what lets a document validate as
+   * protocol-shaped while the board still has somewhere to put a dropped file.
+   */
   objects: Bubble[];
+  looseAssets: LooseAsset[];
 }
 
 /** The document version this build writes. */

@@ -1,0 +1,135 @@
+/* -------------------------------------------------------------- toolbar */
+
+.toolbar {
+  /* Anchored to the selected Bubble's card, which is its containing block: for
+     a child of the card `left: 100%` is the card's right edge and `top: 50%`
+     its vertical middle, so the panel sits just beside the card, centred on it,
+     with a 10px margin between the two. Those two percentages are only exact
+     because the panel is anchored to the card — measured against the Bubble
+     they would need the card's size in JS, which CSS here does not pin down.
+     `translateY(-50%)` centres the panel on that middle whatever its height,
+     which matters because expanding the agent settings changes it. */
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 10px;
+  /* The card shows a grab cursor; the panel must not imply it is draggable. */
+  cursor: default;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 11px;
+  background: var(--board-panel);
+  border: 1px solid var(--board-edge);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  z-index: 5;
+}
+
+.toolbar button {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.toolbar button:hover,
+.toolbar button.is-on {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--board-edge);
+}
+
+.toolbar__title {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bubble-tint) !important;
+  font-weight: 600;
+}
+
+.toolbar__title-input {
+  width: 130px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--bubble-tint) 60%, transparent);
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--board-ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.toolbar__title-input:focus {
+  outline: none;
+}
+
+.toolbar__tints {
+  display: flex;
+  gap: 3px;
+}
+
+.toolbar__tint {
+  width: 15px !important;
+  min-width: 15px !important;
+  height: 15px !important;
+  border-radius: 50% !important;
+  border: 1px solid rgba(0, 0, 0, 0.4) !important;
+}
+
+.toolbar__danger:hover {
+  color: var(--board-bad) !important;
+}
+
+.toolbar__agent {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--board-edge);
+  font-size: 11px;
+  color: var(--board-dim);
+}
+
+.toolbar__field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.toolbar__field input[type='text'],
+.toolbar__field input:not([type]) {
+  width: 200px;
+}
+
+.toolbar__field input {
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--board-edge);
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--board-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.toolbar__field input[type='number'] {
+  width: 64px;
+}
+
+.toolbar__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 10.5px;
+}
+
+.toolbar__hint[data-status='error'] {
+  color: var(--board-bad);
+}

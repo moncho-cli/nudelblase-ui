@@ -55,24 +55,29 @@ of three demands**:
 - **the card** — `cardWidthFor` clamps what the card would like to be, between
   `MIN_CARD_WIDTH` and `MAX_CARD_WIDTH`, so an absurd width cannot inflate the board;
 - **the floor** — `app/src/board/geometry.ts#MIN_RADIUS`, the room a readable transcript
-  needs. Nothing may shrink the circle past it.
+  needs: large enough that the card's far corner clears the rim with `CARD_PAD` to spare.
+  Nothing may shrink the circle past it.
 
 So the circle grows for whichever is actually asking: a wide card pulls it out with no assets
 at all, and a busy ring pulls it out under a narrow card.
 
-The card is **anchored at `CARD_ANCHOR_RATIO` of the radius on each axis**, not inset from the
-bounding box. That is not a detail of taste: a box-cornered card put its own corner at
-`√2 · (radius − pad)` from the centre — 480 at a radius of 360 — so it overhung the rim it was
-meant to sit inside. Anchoring at half the radius puts the corner at `0.71 · radius`, and the
-card's *far* corner then lands nearer the centre still, so no card size can poke out.
+The card's **bottom-right corner sits on the centre** (`CARD_ANCHOR`, at `(0, 0)`), so it grows
+up and to the left into the quadrant the circle has spare. That is the whole trick, and it is
+worth the arithmetic: the binding constraint on a card inside a circle is its **far corner**,
+at `hypot(width, height)` from the centre, and it must not reach the rim.
 
-The card's width and height are both bounded as fractions of the radius
-(`cardWidthFor`, `cardHeightFor`), which is what keeps the arc measurable without a loop
-between the circle and the card it contains.
+Anchoring at the centre spends that diagonal on the width and the height themselves. The
+earlier layout put the card's *top-left* `0.5 · radius` out and ran it down-right from there,
+which left its far corner only `0.16 · radius` from the centre — the circle was mostly unused
+and the transcript had a fraction of the room that was already there.
 
-`app/src/board/geometry.ts#CARD_PAD` is the card's inset from the two edges it is pinned to,
-and `RING_RADIUS_RATIO` is how far out the icons sit — a ratio rather than a distance,
-because it is the rim's clearance that has to hold at every size.
+`CARD_WIDTH_RATIO` and `CARD_HEIGHT_RATIO` are the card's size as fractions of the radius,
+chosen so their diagonal is `0.92 · radius`; that is what leaves `CARD_PAD` of clear air
+between the far corner and the rim. The card is taller than it is wide on purpose — a line of
+text costs height, not width — and `MAX_CARD_HEIGHT` stops it growing into a wall of text.
+
+`RING_RADIUS_RATIO` is how far out the icons sit — a ratio rather than a distance, because it
+is the rim's clearance that has to hold at every size.
 
 ## Measuring a Bubble
 

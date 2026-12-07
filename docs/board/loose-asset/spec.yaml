@@ -1,0 +1,21 @@
+capability: loose-asset
+domain: board
+summary: An asset belonging to no Bubble sits on the board itself, with a position of its own.
+code:
+  - app/src/board/model.ts#LooseAsset
+  - app/src/board/model.ts#Board
+  - app/src/board/factory.ts#normalizeLooseAsset
+  - app/src/board/factory.ts#normalizeBoard
+  - app/src/board/store.ts#boardReducer
+  - app/src/board/store.ts#visibleLooseAssets
+  - app/src/board/geometry.ts#LOOSE_TILE
+  - app/src/board/geometry.ts#hitBubble
+  - app/src/board/geometry.ts#bubbleAt
+  - app/src/board/LooseAssetView.tsx#LooseAssetView
+  - app/src/board/LooseAssetView.tsx#LooseAssetHandlers
+  - app/src/Board.tsx#Board
+tests:
+  - tests/board-model.test.mjs#keeps a loose asset on the board, outside every Bubble
+  - tests/board-model.test.mjs#moves an asset between a Bubble and the board without losing a field
+  - tests/board-model.test.mjs#reads a board written before loose assets existed
+  - tests/board-model.test.mjs#hit-tests a Bubble by its circle, and picks the nearest

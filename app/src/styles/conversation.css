@@ -1,0 +1,79 @@
+/* --------------------------------------------------------- conversation */
+
+/* The card is now a fixed height, so the transcript is what takes the slack: the list
+   grows into whatever the header and composer leave, and scrolls from there. `flex: 1`
+   plus `min-height: 0` is the pair that lets a flex child actually scroll rather than
+   push its parent taller. */
+.conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.conversation__list {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.conversation__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  scrollbar-width: thin;
+}
+
+.conversation__empty {
+  margin: 0;
+  color: var(--board-dim);
+  font-style: italic;
+  font-size: 12.5px;
+}
+
+.composer {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.composer__input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--board-edge);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--board-ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.composer__input::placeholder {
+  color: var(--board-dim);
+  font-style: italic;
+}
+
+.composer__input:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--bubble-tint) 65%, transparent);
+}
+
+.composer__send {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--bubble-tint) 45%, var(--board-edge));
+  background: color-mix(in srgb, var(--bubble-tint) 22%, transparent);
+  font-size: 13px;
+}
+
+.composer__send:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

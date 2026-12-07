@@ -5,8 +5,23 @@
  * itself — so the test exercises what actually ships rather than a copy of it.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { describe, it } from 'node:test';
+
+/**
+ * The whole stylesheet, as one string.
+ *
+ * The CSS is split across `app/src/styles/*.css` along its responsibilities, and the
+ * entry point is only an import list — so a rule has to be looked up by what it says,
+ * never by which file it happens to be in. Concatenating here is what keeps a rule free
+ * to move between parts without a test having to move with it.
+ */
+async function readStyles() {
+  const dir = 'app/src/styles';
+  const names = (await readdir(dir)).filter((name) => name.endsWith('.css')).sort();
+  const parts = await Promise.all(names.map((name) => readFile(`${dir}/${name}`, 'utf8')));
+  return parts.join('\n');
+}
 
 import {
   DEFAULT_PROTOCOL_CONFIG,
@@ -19,9 +34,14 @@ import {
   lodFor,
 } from '../app/src/board/model.ts';
 import {
+  ASSET_PANEL_PULL,
+  CARD_PAD,
+  LOOSE_TILE,
   MIN_RADIUS,
+  assetPanelAnchor,
   RING_TILE,
   assetSlot,
+  bubbleAt,
   bubbleDiameter,
   bubbleRadius,
   cardFootprint,
@@ -38,9 +58,14 @@ import {
   screenToBoard,
   viewportBounds,
 } from '../app/src/board/geometry.ts';
-import { createAsset, createBubble, normalizeBoard } from '../app/src/board/factory.ts';
+import {
+  createAsset,
+  createBubble,
+  emptyBoard,
+  normalizeBoard,
+} from '../app/src/board/factory.ts';
 import { mergeAgentReply, mergeAssets, mergeMessages } from '../app/src/board/merge.ts';
-import { boardReducer } from '../app/src/board/store.ts';
+import { boardReducer, visibleLooseAssets } from '../app/src/board/store.ts';
 
 const viewport = { width: 1200, height: 800 };
 
@@ -83,7 +108,7 @@ describe('geometry', () => {
       const radius = bubbleRadius(n, width);
       const cardWidth = cardWidthFor(width, radius);
       const cardHeight = cardHeightFor(radius);
-      const card = cardFootprint(radius, cardWidth, cardHeight);
+      const card = cardFootprint(cardWidth, cardHeight);
       const arc = freeArc(radius, cardWidth, cardHeight);
 
       for (let i = 0; i < n; i++) {
@@ -120,6 +145,109 @@ describe('geometry', () => {
         assert.ok(angle > arc.start, `${i} of ${n} sits on the arc's start`);
         assert.ok(angle < arc.start + arc.span, `${i} of ${n} sits on the arc's end`);
       }
+    }
+  });
+
+  it('anchors the card by its bottom-right corner at the centre', () => {
+    // The whole point of the layout: the card hangs up and left of the centre, so the
+    // circle's up-left quadrant is what the transcript gets. Its far corner is then
+    // `hypot(width, height)` from the centre, which is the diagonal that has to fit.
+    const radius = bubbleRadius(0, 320);
+    const cardWidth = cardWidthFor(320, radius);
+    const cardHeight = cardHeightFor(radius);
+    const card = cardFootprint(cardWidth, cardHeight);
+
+    assert.equal(card.right, 0, 'the card’s right edge is on the centre');
+    assert.equal(card.bottom, 0, 'and so is its bottom');
+    assert.equal(card.left, -cardWidth, 'it grows left by its width');
+    assert.equal(card.top, -cardHeight, 'and up by its height');
+
+    // The far corner is the one that must stay inside the rim, and this is the margin
+    // the card ratios and CARD_PAD exist to keep.
+    const reach = Math.hypot(card.left, card.top);
+    assert.ok(reach < radius, `the far corner reaches ${reach.toFixed(0)} of ${radius}`);
+
+    // And it is genuinely more room than the old top-left anchor gave: the card now
+    // fills its quadrant rather than a fifth of the circle.
+    assert.ok(cardWidth > radius * 0.5, 'the card is over half the radius wide');
+    assert.ok(cardHeight > radius * 0.5, 'and over half the radius tall');
+  });
+
+  it('anchors the asset panel to its own asset, pulled back inside the rim', () => {
+    // The bug this pins: the panel was pinned to the circle's *bounding box* — `left: 8px;
+    // bottom: 8px` — so it landed at the bottom-left of the box, outside the dashed rim and
+    // diagonally opposite the icon it described. It has to follow its own slot.
+    const width = 320;
+    for (let n = 1; n <= 12; n++) {
+      const radius = bubbleRadius(n, width);
+      const arc = freeArc(radius, cardWidthFor(width, radius), cardHeightFor(radius));
+
+      for (let i = 0; i < n; i++) {
+        const slot = assetSlot(i, n, arc, radius);
+        const anchor = assetPanelAnchor(slot, radius);
+
+        // Inside the circle, which the old fixed corner was not.
+        const reach = Math.hypot(anchor.x, anchor.y);
+        assert.ok(
+          reach < radius,
+          `${i} of ${n}: the panel anchor reaches ${reach.toFixed(0)} of ${radius}`,
+        );
+
+        // And on the ray from the centre through its own asset: pulled straight in, not
+        // pushed sideways to a neighbour's angle.
+        const pull = Math.min(radius * ASSET_PANEL_PULL, Math.hypot(slot.x, slot.y));
+        const expected = 1 - pull / Math.hypot(slot.x, slot.y);
+        assert.ok(Math.abs(anchor.x - slot.x * expected) < 1e-9, `${i} of ${n}: x off the ray`);
+        assert.ok(Math.abs(anchor.y - slot.y * expected) < 1e-9, `${i} of ${n}: y off the ray`);
+
+        // Genuinely pulled in, so a panel drawn at the anchor is nearer the middle than
+        // the asset is — which is what keeps it off the rim.
+        assert.ok(reach < Math.hypot(slot.x, slot.y), `${i} of ${n}: the panel is not pulled in`);
+      }
+    }
+
+    // A slot at the centre has no direction to be pulled along, so it must not divide by
+    // zero or produce a NaN that would silently break the transform.
+    assert.deepEqual(assetPanelAnchor({ x: 0, y: 0 }, MIN_RADIUS), { x: 0, y: 0 });
+  });
+
+  it('keeps the card’s far corner inside the rim at every size', () => {
+    // The constraint the whole layout rests on: the card's far corner is `hypot(w, h)`
+    // from the centre and must stay inside the circle. It is checked across widths and
+    // asset counts because `bubbleRadius` moves with both — the ratio is fixed, but a
+    // busy ring or a wide card changes the radius the ratio is taken of.
+    for (const width of [200, 260, 320, 380, 420, 600]) {
+      for (const count of [0, 1, 3, 12, 40]) {
+        const radius = bubbleRadius(count, width);
+        const cardWidth = cardWidthFor(width, radius);
+        const cardHeight = cardHeightFor(radius);
+        const card = cardFootprint(cardWidth, cardHeight);
+        const reach = Math.hypot(card.left, card.top);
+
+        assert.ok(
+          reach < radius,
+          `width ${width}, ${count} assets: the far corner reaches ${reach.toFixed(1)} of ${radius}`,
+        );
+        assert.ok(
+          reach <= radius - CARD_PAD + 1,
+          `width ${width}, ${count} assets: only ${(radius - reach).toFixed(1)}px of air at the corner`,
+        );
+      }
+    }
+  });
+
+  it('gives the card the width the Bubble asked for, not a fraction of it', () => {
+    // The bug this pins: the old floor was `cardWidthFor(...) * 2`, which measured the
+    // card against a radius derived from itself. The card was clamped to a fraction of a
+    // circle that had been sized for a *different* card, so a Bubble asking for 320 got
+    // 144 — the requested width was unreachable by construction.
+    for (const width of [200, 240, 320, 380, 420]) {
+      const radius = bubbleRadius(0, width);
+      assert.equal(
+        cardWidthFor(width, radius),
+        width,
+        `a Bubble asking for ${width} should get ${width}`,
+      );
     }
   });
 
@@ -196,8 +324,10 @@ describe('geometry', () => {
     const bubble = createBubble({ x: 100, y: 50 });
     const empty = bubbleBounds(bubble);
     // The circle is sized from the card the Bubble carries, so the expected radius is
-    // the geometry's answer for *this* card width rather than for the bare floor.
-    const radius = bubbleDiameter(0, bubble.width) / 2;
+    // the geometry's answer for *this* card width rather than for the bare floor. It is
+    // the unrounded radius: `bubbleBounds` uses `bubbleRadius` directly, and the diameter
+    // is rounded for CSS, so comparing against it would be a half-pixel lie.
+    const radius = bubbleRadius(0, bubble.width);
 
     assert.equal(empty.maxX - empty.minX, empty.maxY - empty.minY, 'the bounds are round');
     assert.equal(empty.maxX, 100 + radius);
@@ -247,8 +377,9 @@ describe('geometry', () => {
     const empty = boardBounds([bubble]);
     assert.ok(empty);
 
-    // The circle is the whole extent, and it is the same either side of centre.
-    const radius = bubbleDiameter(0, bubble.width) / 2;
+    // The circle is the whole extent, and it is the same either side of centre. Unrounded,
+    // for the same reason as above.
+    const radius = bubbleRadius(0, bubble.width);
     assert.equal(empty.minX, -radius, 'the circle spans its radius either side of centre');
     assert.equal(empty.maxX, radius);
 
@@ -266,7 +397,7 @@ describe('geometry', () => {
     // Bubble: for a child of the card `left: 100%` is the card's right edge and
     // `top: 50%` its vertical middle, so no JS has to know the card's size. The
     // proof therefore reads the rule that actually ships.
-    const css = await readFile('app/src/styles.css', 'utf8');
+    const css = await readStyles();
     const rule = css.match(/\.toolbar \{([^}]*)\}/)?.[1] ?? '';
 
     assert.ok(rule, 'the .toolbar rule must exist');
@@ -295,7 +426,7 @@ describe('geometry', () => {
     assert.match(head, /handlers\.select\(bubble\.id\)/, 'and still selects, so clicking the title keeps working');
     assert.doesNotMatch(view, /bubble__drag-handle/, 'the old separate strip must be gone, not left beside the bar');
 
-    const css = await readFile('app/src/styles.css', 'utf8');
+    const css = await readStyles();
     const bar = css.match(/\.bubble__head \{([^}]*)\}/)?.[1] ?? '';
 
     assert.ok(bar, 'the .bubble__head rule must exist');
@@ -335,7 +466,7 @@ describe('geometry', () => {
 
     assert.ok(node, 'the asset body must start its drag without reaching the Bubble');
 
-    const css = await readFile('app/src/styles.css', 'utf8');
+    const css = await readStyles();
     // Anchored to the line start: `.bubble__slot > .asset` also ends in `.asset {`, and an
     // unanchored match would read that rule's body instead of the tile's own.
     const rule = css.match(/\n\.asset \{([^}]*)\}/)?.[1] ?? '';
@@ -363,7 +494,7 @@ describe('board chrome', () => {
     // as the pointer swept, a pan would smear a highlight through every Bubble's
     // transcript instead. The rule ships in CSS, so the proof reads what ships; the
     // composer and the toolbar inputs must opt back in or they cannot be edited.
-    const css = await readFile('app/src/styles.css', 'utf8');
+    const css = await readStyles();
 
     const body = css.match(/\nbody \{([^}]*)\}/)?.[1] ?? '';
     assert.ok(body, 'the body rule must exist');
@@ -388,9 +519,13 @@ describe('board chrome', () => {
     assert.match(view, /assetSlot\(index, count, arc, radius\)/, 'each icon is placed from its angle');
     assert.match(view, /bubbleRadius\(count, bubble\.width\)/, 'the circle is sized from the ring and the card');
     assert.match(view, /bubble__slot/, 'each icon sits in its own placed slot');
-    assert.match(view, /cardCorner\(radius\)/, 'the card is pinned by the corner the geometry chose');
+    // The card is pinned by its *bottom-right* corner to the circle's centre, which is the
+    // anchor the whole layout rests on.
+    assert.match(view, /right: '50%'/, 'the card’s right edge is on the centre');
+    assert.match(view, /bottom: '50%'/, 'and so is its bottom');
+    assert.match(view, /cardFootprint|cardHeightFor\(radius\)/, 'sized by the geometry');
 
-    const css = await readFile('app/src/styles.css', 'utf8');
+    const css = await readStyles();
     // The slot is absolutely positioned, which is what makes the angle decisive: in any
     // flow, `left`/`top` from the geometry would be ignored.
     const slot = css.match(/\n\.bubble__slot \{([^}]*)\}/)?.[1] ?? '';
@@ -402,7 +537,7 @@ describe('board chrome', () => {
     assert.match(
       css,
       /\.bubble__inner > \.bubble__card \{[^}]*box-sizing:\s*border-box/,
-      'the card sits inside its own inset',
+      'the card keeps its own box',
     );
 
     // The Bubble is a dotted circle, not a filled panel: the rim is round and
@@ -433,8 +568,21 @@ describe('board chrome', () => {
     // Wired by the board: shown for the selected asset, and offered to the Bubble so
     // it can render it inside its own rim.
     const view = await readFile('app/src/board/BubbleView.tsx', 'utf8');
-    assert.match(view, /const selectedAsset = bubble\.assets\.find/, 'the panel follows the selection');
-    assert.match(view, /assetPanel\?\.\(selectedAsset\)/, 'and is rendered for that asset alone');
+    assert.match(view, /const selectedAsset = selectedIndex === -1/, 'the panel follows the selection');
+    // The panel is anchored to the *selected asset's own slot*, pulled back towards the
+    // centre. Fixing it to the circle's box put it at the bottom-left of the bounding box,
+    // outside the rim and nowhere near the icon it described.
+    assert.match(
+      view,
+      /assetPanel\?\.\(selectedAsset, panelAnchor\)/,
+      'and is rendered for that asset alone, at its own anchor',
+    );
+    assert.match(view, /assetPanelAnchor\(assetSlot\(/, 'anchored from the asset it belongs to');
+    assert.match(
+      view,
+      /const selectedIndex = bubble\.assets\.findIndex/,
+      'the slot is resolved from the selected index',
+    );
 
     const board = await readFile('app/src/Board.tsx', 'utf8');
     assert.match(board, /assetPanel=\{renderAssetPanel\(bubble\)\}/, 'the board builds it per Bubble');
@@ -443,7 +591,7 @@ describe('board chrome', () => {
     // The card has to stay the panel's containing block *and* must not clip, or the
     // Bubble's own toolbar — anchored just outside its right edge — is either
     // mispositioned or cut off the board entirely.
-    const css = await readFile('app/src/styles.css', 'utf8');
+    const css = await readStyles();
     const card = css.match(/\n\.bubble__card \{([^}]*)\}/)?.[1] ?? '';
     assert.match(card, /position:\s*relative/, 'the card anchors the toolbar');
     assert.doesNotMatch(card, /overflow:\s*hidden/, 'and does not clip the panel anchored outside it');
@@ -663,5 +811,142 @@ describe('board reducer', () => {
     const state = boardReducer({ ...empty }, { type: 'addBubble', input: { x: 0, y: 0 }, id: 'b1' });
     assert.equal(boardReducer(state, { type: 'moveBubble', id: 'nope', x: 1, y: 1 }), state);
     assert.equal(state.selectedId, 'b1');
+  });
+
+  it('keeps a loose asset on the board, outside every Bubble', () => {
+    // A dropped file that lands on empty board belongs to nothing. It is a real place to
+    // put something, not a failure to find a Bubble.
+    let state = boardReducer({ ...empty }, { type: 'addBubble', input: { x: 0, y: 0 }, id: 'b1' });
+    state = boardReducer(state, {
+      type: 'dropAsset',
+      x: 400,
+      y: 500,
+      input: { uri: '/api/content/one', label: 'one.txt' },
+    });
+
+    assert.equal(state.board.looseAssets.length, 1, 'the asset is on the board');
+    assert.equal(state.board.objects[0].assets.length, 0, 'and not in the Bubble');
+    assert.equal(state.board.looseAssets[0].x, 400);
+    assert.equal(state.board.looseAssets[0].y, 500);
+
+    // It moves as its own object, and it can be removed without touching the Bubble.
+    const id = state.board.looseAssets[0].id;
+    const moved = boardReducer(state, { type: 'moveLooseAsset', assetId: id, x: 10, y: 20 });
+    assert.equal(moved.board.looseAssets[0].x, 10);
+    assert.equal(moved.board.objects[0].x, 0, 'and the Bubble did not move with it');
+
+    const gone = boardReducer(moved, { type: 'removeLooseAsset', assetId: id });
+    assert.equal(gone.board.looseAssets.length, 0);
+    assert.equal(gone.board.objects.length, 1, 'the Bubble survives');
+  });
+
+  it('moves an asset between a Bubble and the board without losing a field', () => {
+    // The whole reason a loose asset carries the protocol's fields as well as its own
+    // position: a round trip must not drop anything the protocol defined.
+    let state = boardReducer({ ...empty }, { type: 'addBubble', input: { x: 0, y: 0 }, id: 'b1' });
+    state = boardReducer(state, { type: 'addBubble', input: { x: 900, y: 900 }, id: 'b2' });
+    state = boardReducer(state, {
+      type: 'addAsset',
+      id: 'b1',
+      input: { uri: '/api/content/two', label: 'two.png', note: 'from the agent', bytes: 42 },
+    });
+    const original = state.board.objects[0].assets[0];
+
+    // Out of the Bubble and onto the board: one action, so it is never in both places.
+    state = boardReducer(state, { type: 'detachAsset', id: 'b1', assetId: original.id, x: 300, y: 300 });
+    assert.equal(state.board.objects[0].assets.length, 0);
+    assert.equal(state.board.looseAssets.length, 1);
+
+    const loose = state.board.looseAssets[0];
+    for (const key of ['id', 'kind', 'uri', 'label', 'note', 'bytes', 'source']) {
+      assert.deepEqual(loose[key], original[key], `${key} survived the detach`);
+    }
+
+    // And into another Bubble: the board position is dropped, nothing else is.
+    state = boardReducer(state, { type: 'attachAsset', assetId: loose.id, id: 'b2' });
+    assert.equal(state.board.looseAssets.length, 0);
+    const arrived = state.board.objects.find((b) => b.id === 'b2').assets[0];
+    assert.equal(arrived.id, original.id);
+    assert.equal(arrived.note, 'from the agent');
+    assert.equal(arrived.bytes, 42);
+    assert.equal('x' in arrived, false, 'the board position does not come along');
+  });
+
+  it('reads a board written before loose assets existed', () => {
+    // No migration step and no version bump: a document with no `looseAssets` simply has
+    // none, which is what lets an older board open.
+    const board = normalizeBoard({
+      version: 1,
+      camera: { x: 0, y: 0, zoom: 1 },
+      objects: [{ id: 'b1', x: 5, y: 6, assets: [{ id: 'a1', uri: '/api/content/a' }] }],
+    });
+
+    assert.deepEqual(board.looseAssets, [], 'an older document has no loose assets');
+    assert.equal(board.objects.length, 1);
+    assert.equal(board.objects[0].assets.length, 1, 'and the Bubble keeps its own');
+
+    // A loose asset that *is* recorded is normalised like any other asset, and its
+    // position is kept.
+    const withLoose = normalizeBoard({
+      objects: [],
+      looseAssets: [{ id: 'a2', uri: '/api/content/b', x: 7, y: 8 }],
+    });
+    assert.equal(withLoose.looseAssets.length, 1);
+    assert.equal(withLoose.looseAssets[0].x, 7);
+    assert.equal(withLoose.looseAssets[0].kind, 'file', 'and its kind is inferred from the uri');
+
+    // A fresh board starts with the array present, so nothing has to guard for it.
+    assert.deepEqual(emptyBoard().looseAssets, []);
+  });
+
+  it('hit-tests a Bubble by its circle, and picks the nearest', () => {
+    // Inside/outside is the circle's, not the bounding box's: a point in the corner of
+    // the box is outside the Bubble it looks like it is inside. And with two Bubbles
+    // overlapping, the one aimed at is the nearest centre, not the first listed.
+    const bubble = createBubble({ x: 0, y: 0 });
+    const radius = bubbleRadius(0, bubble.width);
+
+    assert.ok(bubbleAt({ x: 0, y: 0 }, [bubble]), 'the centre is inside');
+    assert.ok(bubbleAt({ x: radius * 0.7, y: 0 }, [bubble]), 'and so is a point on the circle');
+    assert.equal(bubbleAt({ x: radius + 1, y: 0 }, [bubble]), null, 'past the rim is outside');
+    assert.equal(
+      bubbleAt({ x: radius * 0.72, y: radius * 0.72 }, [bubble]),
+      null,
+      'the box corner is outside the circle',
+    );
+
+    // Two overlapping Bubbles, and a point that is inside both. They have to be *apart*
+    // for "nearest" to mean anything — placed on the same centre the choice is a tie, and
+    // a tie says nothing about which one a user aimed at.
+    const near = createBubble({ x: 0, y: 0 });
+    near.id = 'near';
+    const far = createBubble({ x: 240, y: 0 });
+    far.id = 'far';
+    assert.equal(bubbleAt({ x: 40, y: 0 }, [far, near])?.id, 'near', 'the nearer centre wins');
+    // Listed the other way round it is still the nearest that wins, not the first.
+    assert.equal(bubbleAt({ x: 40, y: 0 }, [near, far])?.id, 'near');
+  });
+
+  it('culls a loose asset by its tile, not by its centre', () => {
+    // A cull that tested the centre alone would drop an asset whose edge is still on
+    // screen, which is exactly the tile the user is looking at.
+    const board = boardReducer({ ...empty }, {
+      type: 'dropAsset',
+      x: 0,
+      y: 0,
+      input: { uri: '/api/content/c' },
+    }).board;
+
+    const half = LOOSE_TILE / 2;
+    const justPast = {
+      minX: half + 1,
+      minY: -half,
+      maxX: half + 100,
+      maxY: half,
+    };
+    assert.equal(visibleLooseAssets(board, justPast).length, 0, 'clear of the tile is culled');
+
+    const overlapping = { minX: half - 1, minY: -half, maxX: half + 100, maxY: half };
+    assert.equal(visibleLooseAssets(board, overlapping).length, 1, 'an overlapping tile is kept');
   });
 });

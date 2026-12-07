@@ -31,6 +31,7 @@ import {
   type BubbleConfig,
   type Camera,
   type ConversationMessage,
+  type LooseAsset,
   type MessageRole,
 } from './model.ts';
 import { PROTOCOL_VERSION_STRING } from '../../../nudelblase/protocol.ts';
@@ -229,6 +230,7 @@ export function emptyBoard(): Board {
     camera: { x: 0, y: 0, zoom: 1 },
     config: { ...DEFAULT_BOARD_CONFIG },
     objects: [],
+    looseAssets: [],
   };
 }
 
@@ -240,5 +242,25 @@ export function normalizeBoard(input: unknown): Board {
     camera: normalizeCamera(source.camera),
     config: { ...DEFAULT_BOARD_CONFIG, ...(source.config ?? {}) },
     objects: Array.isArray(source.objects) ? source.objects.map(normalizeBubble) : [],
+    // A document written before loose assets existed simply has none. Reading a missing
+    // array as empty is what lets an older board open without a migration step.
+    looseAssets: Array.isArray(source.looseAssets)
+      ? source.looseAssets.map(normalizeLooseAsset)
+      : [],
+  };
+}
+
+/**
+ * A loose asset off disk: the protocol's fields plus the board position it gained.
+ *
+ * Position is defaulted rather than required, because an asset is only loose once the
+ * board says so — a document that listed one without a position would otherwise place it
+ * at the origin, which is a real spot on the plane and not obviously wrong.
+ */
+export function normalizeLooseAsset(input: Partial<LooseAsset>): LooseAsset {
+  return {
+    ...normalizeAsset(input),
+    x: Number(input.x ?? 0),
+    y: Number(input.y ?? 0),
   };
 }

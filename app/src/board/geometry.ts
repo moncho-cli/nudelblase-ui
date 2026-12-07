@@ -2,12 +2,12 @@
  * Pure placement maths for a Bubble. Kept free of React and of the DOM so both
  * the renderer and the tests can call it directly.
  *
- * A Bubble is a **circle**. Its conversation card takes the top-left corner and its
- * assets go on a **ring** around the centre, in the arc the card leaves free — because
- * a circle is not a box, and a grid of cells inside one puts its own corners outside
- * the rim.
+ * A Bubble is a **circle**. Its conversation card sits in the **up-left quadrant**, its
+ * bottom-right corner on the centre, and its assets go on a **ring** around the centre,
+ * in the arc the card leaves free — because a circle is not a box, and a grid of cells
+ * inside one puts its own corners outside the rim.
  *
- * The card is a *rectangle in a corner*, so which angles it blocks depends on how big
+ * The card is a *rectangle in a quadrant*, so which angles it blocks depends on how big
  * it is. That is why `freeArc` **measures** the card's shadow on the ring instead of
  * assuming a fixed arc: a hard-coded arc is a guess about the card's size, and the one
  * it gets wrong is the card it is looking at. The first version of this file assumed
@@ -43,13 +43,63 @@ export interface Arc {
 
 /**
  * The room one icon occupies on the ring: the icon plus the gutter that follows it.
- * The icon drawn inside is smaller (`app/src/styles.css`); this is what the ring has
+ * The icon drawn inside is smaller (`app/src/styles/assets.css`); this is what the ring has
  * to space out.
  */
 export const RING_TILE = 74;
 
 /** The clear air between two neighbouring icons on the ring. */
 export const RING_GAP = 14;
+
+/**
+ * The tile a loose asset occupies on the board.
+ *
+ * Larger than a ring icon, because a loose asset is an object in its own right rather
+ * than one mark among several, and because it is the only thing telling the user where
+ * the drop landed. It is also the box the culling test uses, so a change here is felt
+ * by `app/src/board/store.ts#visibleLooseAssets`.
+ */
+export const LOOSE_TILE = 96;
+
+/**
+ * The smallest a Bubble has to look like to be hit-tested. Structural, not `Bubble`,
+ * so this stays free of the model: the geometry only needs to know where the centre is,
+ * how big the circle is, and that there is something countable in it.
+ */
+export interface Hittable {
+  x: number;
+  y: number;
+  width: number;
+  assets: { length: number };
+}
+
+/** Whether a point is close enough to a Bubble to attach an asset to it. */
+export function hitBubble(point: Point, bubble: Hittable): boolean {
+  // The circle, not a box: a drop in the corner of the bounding box is outside the
+  // Bubble it looks like it is inside.
+  const radius = bubbleRadius(bubble.assets.length, bubble.width);
+  return Math.hypot(point.x - bubble.x, point.y - bubble.y) <= radius;
+}
+
+/**
+ * The Bubble nearest `point`, if any is close enough to take an asset.
+ *
+ * Nearest rather than first: two Bubbles can overlap, and the one the user aimed at is
+ * the one whose centre is closest, not whichever the document happens to list first.
+ */
+export function bubbleAt<T extends Hittable>(point: Point, bubbles: T[]): T | null {
+  let best: T | null = null;
+  let bestDistance = Infinity;
+  for (const bubble of bubbles) {
+    if (!hitBubble(point, bubble)) continue;
+    const distance = Math.hypot(point.x - bubble.x, point.y - bubble.y);
+    if (distance < bestDistance) {
+      best = bubble;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
 
 /**
  * How far out the icons sit, as a fraction of the radius.
@@ -61,22 +111,39 @@ export const RING_GAP = 14;
 export const RING_RADIUS_RATIO = 0.6;
 
 /**
- * Where the card's top-left corner sits on each axis, as a fraction of the radius.
+ * The card's bottom-right corner sits on the Bubble's **centre**, and it grows up and to
+ * the left from there.
  *
- * Half the radius on each axis puts the corner `0.71 · radius` from the centre — well
- * out towards the rim, without reaching it. Expressing it as a fraction (rather than a
- * bounding-box inset) is what lets the card's *far* corner be reasoned about: at this
- * anchor a card up to `0.5 · radius` a side ends up *nearer* the centre, so the card can
- * never poke out of the circle it is framed by.
+ * That is the whole trick of the layout, and it is worth the paragraph: the card has to
+ * live inside the circle, and the binding constraint is its *diagonal* — the far corner
+ * at `(-w, -h)` is `hypot(w, h)` from the centre and must not reach the rim. Anchoring
+ * the bottom-right at the centre spends that diagonal on `w` and `h` themselves, so the
+ * card can fill the up-left quadrant. The earlier anchor put the card's *top-left* at
+ * `0.5 · radius` out and ran the card down-right from there, which left its far corner a
+ * mere `0.16 · radius` from the centre: the circle was mostly unused, and the transcript
+ * had a fraction of the room that was there for it.
  */
-export const CARD_ANCHOR_RATIO = 0.5;
+export const CARD_ANCHOR = { x: 0, y: 0 } as const;
 
 /**
- * The clear air between the card's outer corner and the dashed rim.
+ * The card's width and height, as fractions of the radius.
  *
- * A gap *along the diagonal*, so the corner has somewhere to sit that is inside the
- * circle — a bounding-box inset would put it at `√2 · (radius − pad)` from the centre,
- * which is outside the rim it is meant to be inside.
+ * Sized so that `hypot(width, height) = 0.92 · radius`, which leaves the far corner
+ * `CARD_PAD` clear of the rim at `MIN_RADIUS` and proportionally more further out. A
+ * taller-than-wide card is deliberate: this is a transcript, and a line of text costs
+ * height, not width.
+ */
+export const CARD_WIDTH_RATIO = 0.62;
+export const CARD_HEIGHT_RATIO = 0.68;
+
+/**
+ * The clear air between the card's far corner and the dashed rim.
+ *
+ * A gap *along the diagonal*, because that is the direction the corner is out in — the
+ * distance that matters is `hypot(width, height)`, and this is what keeps it inside the
+ * circle. It is the reason `CARD_WIDTH_RATIO` and `CARD_HEIGHT_RATIO` are the sizes they
+ * are: their diagonal is `0.92 · radius`, leaving this much air at the minimum radius
+ * and proportionally more as the circle grows.
  */
 export const CARD_PAD = 20;
 
@@ -89,25 +156,26 @@ export const MAX_CARD_WIDTH = 420;
  * to be big enough for the card's width plus its insets, so nothing can shrink the
  * Bubble below the room a usable transcript needs.
  */
-export const MIN_RADIUS = 240;
+export const MIN_RADIUS = 380;
 
 /**
- * The card's top-left corner, in the circle's own coordinates — on the 45° diagonal
- * up and to the left, `CARD_PAD` clear of the rim.
+ * The card's top-left corner, in the circle's own coordinates.
+ *
+ * It grows up and to the left of the anchor, so the corner is the anchor less the card's
+ * own size — and it is the corner, not the anchor, that has to clear the rim.
  */
-export function cardCorner(radius: number): Point {
-  return { x: -radius * CARD_ANCHOR_RATIO, y: -radius * CARD_ANCHOR_RATIO };
+export function cardCorner(cardWidth: number, cardHeight: number): Point {
+  return { x: CARD_ANCHOR.x - cardWidth, y: CARD_ANCHOR.y - cardHeight };
 }
 
 /**
- * The tallest the card may grow.
+ * The tallest the card may grow, however large the circle gets.
  *
- * A **constant**, not a fraction of the radius. `bubbleRadius` has to know the card's
- * size in order to size the circle *around* it, so a height that depended on the radius
- * would be the circle depending on itself. Fixing it breaks that loop, and the renderer
- * uses the same number as `max-height`, so the assumption is the real bound.
+ * A transcript is read, not scanned: past roughly twenty lines the eye stops following
+ * and starts hunting, so a card taller than this would be a wall of text rather than
+ * more conversation space. The circle keeps growing for its ring; the card stops here.
  */
-export const MAX_CARD_HEIGHT = 320;
+export const MAX_CARD_HEIGHT = 520;
 
 /**
  * The card's width for a circle of `radius`, from what the Bubble would like.
@@ -118,24 +186,25 @@ export const MAX_CARD_HEIGHT = 320;
  */
 export function cardWidthFor(preferredWidth: number, radius = MIN_RADIUS): number {
   const wanted = Number.isFinite(preferredWidth) ? preferredWidth : MIN_CARD_WIDTH;
-  const room = radius * (1 - CARD_ANCHOR_RATIO) * 1.2;
-  return Math.max(120, Math.min(Math.max(wanted, MIN_CARD_WIDTH), MAX_CARD_WIDTH, room));
+  // `MIN_RADIUS` guarantees the circle has room for `MIN_CARD_WIDTH`, so the readability
+  // floor can be taken first without the circle having to be consulted again.
+  const room = Math.max(MIN_CARD_WIDTH, radius * CARD_WIDTH_RATIO);
+  return Math.max(MIN_CARD_WIDTH, Math.min(wanted, MAX_CARD_WIDTH, room));
 }
 
 /** The card's height for a circle of `radius`, bounded so it cannot reach the ring. */
 export function cardHeightFor(radius: number): number {
-  return Math.max(90, Math.min(MAX_CARD_HEIGHT, radius * 0.62));
+  return Math.max(90, Math.min(MAX_CARD_HEIGHT, radius * CARD_HEIGHT_RATIO));
 }
 
-/** Where the card sits, in the circle's own coordinates. */
-export function cardFootprint(radius: number, cardWidth: number, cardHeight: number): Rect {
-  const corner = cardCorner(radius);
-  return {
-    left: corner.x,
-    top: corner.y,
-    right: corner.x + cardWidth,
-    bottom: corner.y + cardHeight,
-  };
+/**
+ * Where the card sits, in the circle's own coordinates — the up-left quadrant, running
+ * from the centre out to its own far corner. The radius is not a parameter because the
+ * anchor is the centre, at `(0, 0)`, whatever size the circle is.
+ */
+export function cardFootprint(cardWidth: number, cardHeight: number): Rect {
+  const corner = cardCorner(cardWidth, cardHeight);
+  return { left: corner.x, top: corner.y, right: 0, bottom: 0 };
 }
 
 /** Whether a tile centred on `point` would be drawn over the rectangle. */
@@ -167,7 +236,7 @@ export function offsetAt(angle: number, radius: number): Point {
  * ring to find where that interval ends, which is where the free arc begins.
  */
 export function freeArc(radius: number, cardWidth: number, cardHeight: number): Arc {
-  const card = cardFootprint(radius, cardWidth, cardHeight);
+  const card = cardFootprint(cardWidth, cardHeight);
   const blocked = (angle: number) => overlaps(offsetAt(angle, radius), card);
 
   // The first free angle clockwise from 12 o'clock, then how long the free run lasts.
@@ -179,6 +248,33 @@ export function freeArc(radius: number, cardWidth: number, cardHeight: number): 
   while (span < 360 && !blocked(start + span)) span++;
 
   return { start: start % 360, span };
+}
+
+/**
+ * How far the asset panel is drawn from its asset towards the circle's centre, as a
+ * fraction of the radius.
+ */
+export const ASSET_PANEL_PULL = 0.3;
+
+/**
+ * Where the asset panel's **centre** goes, in the circle's own coordinates.
+ *
+ * The panel belongs to one asset, so it is anchored to that asset's slot rather than to
+ * the circle. It is then drawn back along the asset's own radius, towards the centre,
+ * because that direction is the one guaranteed to be inside the rim: the slot sits on the
+ * ring at `RING_RADIUS_RATIO` of the radius, and the panel is large, so anchoring it *at*
+ * the slot hangs it over the dashed edge behind the asset it describes.
+ *
+ * Not anchored at the centre either, which is where the card's own corner is. The ring's
+ * free arc already excludes the card's quadrant, so a panel pulled a third of the way in
+ * along an asset's radius lands in open board.
+ */
+export function assetPanelAnchor(slot: Point, radius: number): Point {
+  const length = Math.hypot(slot.x, slot.y);
+  if (length === 0) return { x: 0, y: 0 };
+  // Never pull past the centre, however small the circle or short the radius.
+  const pull = Math.min(radius * ASSET_PANEL_PULL, length);
+  return { x: slot.x * (1 - pull / length), y: slot.y * (1 - pull / length) };
 }
 
 /**
@@ -239,10 +335,12 @@ export function ringRadius(count: number, arc: Arc): number {
  * and cost the simplicity that makes this testable.
  */
 export function bubbleRadius(count: number, preferredWidth = MIN_CARD_WIDTH): number {
-  // The card is anchored and sized *proportionally*, so there is no loop between the
-  // circle and the card it holds. The floor is what the card needs on its own; the ring
-  // then adds its own demand on top.
-  const floor = Math.max(MIN_RADIUS, cardWidthFor(preferredWidth, MIN_RADIUS) * 2);
+  // The card's width is `CARD_WIDTH_RATIO` of the radius, so a card that would like to be
+  // `preferredWidth` wide needs the radius that makes that ratio equal to it. One division
+  // answers it, because the card is proportional rather than absolute — the loop the old
+  // `× 2` was standing in for is gone, and with it the arbitrary factor.
+  const wanted = Math.min(Math.max(preferredWidth, MIN_CARD_WIDTH), MAX_CARD_WIDTH);
+  const floor = Math.max(MIN_RADIUS, wanted / CARD_WIDTH_RATIO);
 
   const arc = freeArc(floor, cardWidthFor(preferredWidth, floor), cardHeightFor(floor));
   const ring = ringRadius(count, arc) + RING_TILE / 2 + RING_GAP * 2;
