@@ -1,8 +1,8 @@
 # The nudelblase protocol
 
 **Version:** `0.1.0`
-**Status:** pre-1.0 concept work. Normative for the exchange it describes, but **anything may
-change**: while the major is `0`, a minor bump may break a peer (§10).
+**Status:** pre-1.0. Normative for the exchange it describes; while the major is `0`, a minor
+bump may break a peer (§10).
 **Audience:** anyone implementing a **peer** — an agent that answers, or a holder that
 owns the board and draws it.
 
@@ -22,12 +22,11 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**,
 are to be interpreted as described in RFC 2119.
 
 This document is the normative source. Where this document and any implementation
-disagree, this document wins and the implementation has a bug. §14 is a checklist a
-collaborator can use to verify an implementation without reading the whole document.
+disagree, this document wins and the implementation has a bug. §14 is a checklist that
+verifies an implementation without reading the whole document.
 **Reading paths.** To write an **agent**, read §1–§6 and §8–§14. To write a **holder**, read
-§1–§14 — the only section an agent author can skip is §7, because only a holder creates a
-branch. Both roles are specified here because a peer that can do one can usually be made to do
-the other, and because a holder author has to know what an agent is allowed to assume.
+§1–§14. §7 concerns the holder only, since only a holder creates a branch; an agent author
+needs it only to know what a branch is.
 
 ---
 
@@ -85,8 +84,7 @@ and cost every reader a translation.
 What JSON Canvas does **not** define is what this protocol exists for: it has no
 document version, no exchange, no patch or merge semantics, and no notion of an actor,
 and its `file` node is a path inside a local vault. So the *object* is borrowed and the
-*exchange* is ours. A nudelblase is a JSON Canvas `group` — the container type — which
-is exactly what it is: a conversation with assets hanging off it.
+*exchange* is ours. A nudelblase is a JSON Canvas `group` — the container type.
 
 A nudelblase is **one node**. It travels alone. It is not a canvas document: the `edges`
 that connect one nudelblase to another live in the *canvas* that holds them, and a node
@@ -94,7 +92,7 @@ travelling alone cannot carry them. §7 says what a node therefore has to carry 
 
 ### 1.2 `config` is split, and the split is normative
 
-`config` carries two kinds of key, and the difference is not cosmetic:
+`config` carries two kinds of key, and they are governed differently:
 
 | | Keys | Who must honour it |
 | --- | --- | --- |
@@ -148,7 +146,7 @@ that counts.
 | Member | Type | Requirement |
 | --- | --- | --- |
 | `phase` | `idle` \| `working` \| `error` \| `unknown` | REQUIRED when `state` is present. |
-| `since` | string (ISO 8601) | OPTIONAL. When the current phase began. |
+| `since` | string (ISO 8601) | OPTIONAL. When the current phase began. An agent reporting `working` SHOULD carry it. |
 | `detail` | string | OPTIONAL. Prose a person can read. |
 
 | Phase | Meaning |
@@ -166,6 +164,13 @@ that counts.
   document is handed to the agent on the next poll, and the agent would then be told the
   holder's opinion of it. "Agent said idle" and "we could not reach the agent" are
   different facts, and only the first belongs in the object.
+- **Staleness is the holder's to render, and only locally.** `working` is a claim about
+  *now*, and a holder has no way to tell a long turn from a dead peer: an agent that
+  stopped answering leaves `working` in the document for as long as the holder keeps
+  polling. A holder that has seen no reply beyond `state.phase: working` for longer than
+  it considers reasonable SHOULD render that locally — a stalled bubble beside a working
+  one — and MUST NOT write it into the object, for the reason above. `since` is what makes
+  that measurable, which is why an agent reporting `working` SHOULD carry it.
 
 ---
 
@@ -185,7 +190,7 @@ it needs **no outbound connection** to the holder, no discovery, and no address 
 to resolve — and it may keep no state about any board, because it is handed everything
 it needs in the request.
 
-Two corrections to the naive reading of that sentence, because both are load-bearing:
+Two clarifications:
 
 - The agent **does** expose an inbound endpoint. `agentUri` *is* one. What the holder
   initiating buys is that the agent never has to *find* the holder.
@@ -414,10 +419,9 @@ own public origin; the peer polling it already knows it from `config.agentUri`, 
   and the agent serves no route for it. An agent that produced a file MUST publish it at its
   asset route and name that route.
 
-**The holder's content route.** Symmetric, and the reason §5 needs no special case: a holder
-that creates an asset publishes it at a URI under *its* own origin. A board serving
-`/api/content/:id` is the shape this document assumes, and it is now specified rather than
-assumed.
+**The holder's content route.** Symmetric: a holder that creates an asset publishes it at a
+URI under *its* own origin. A board serving `/api/content/:id` is the shape this document
+assumes.
 
 A peer MUST NOT publish an asset at a URI it does not serve, and MUST NOT publish a `blob:`
 URI (§5). An agent that creates no assets needs no asset route at all.
@@ -480,7 +484,7 @@ are. A reader resolves it against the peer that serves the asset — the peer na
 (§5), reached at its byte route (§5.1). A reader that already holds those bytes under that
 digest fetches nothing; that is the cache key doing its work.
 
-The two directions are **not symmetric**, and the asymmetry is the reason §6 exists:
+The two directions are **not symmetric**:
 
 | Reader | Serves it | How the bytes arrive |
 | --- | --- | --- |
@@ -489,6 +493,18 @@ The two directions are **not symmetric**, and the asymmetry is the reason §6 ex
 
 A reader that cannot resolve the serving peer MUST ask for the bytes rather than report the
 asset unreachable — the bytes exist, and the peer that holds them is the one being polled.
+
+**The agent reaches the holder only through the query.** The asymmetry above is not a
+preference for asking: it is the only route that exists. An agent is given an asset whose
+`source` is `holder`, and the `uri` on it is the **holder's** route, on the holder's origin —
+not an address the agent may fetch. An agent MUST NOT `GET` that `uri`, and MUST NOT reach for
+it with a general-purpose fetch tool: the holder need not be reachable from the agent at all
+(that is what §5.3's asymmetry says), so such a fetch can only fail, and it fails *after* the
+agent has spent a turn on it. The agent asks with a `fetch` query (§6.1) and the bytes arrive
+on the poll the holder is already making.
+
+The directions differ: a holder **does** resolve the agent's route, because `config.agentUri`
+is an address it was handed. The agent is handed no address for the holder.
 
 Masking is what makes §5.2's credential a **gate** rather than decoration. Unmasked, every
 asset is always revealed and there is nothing to protect; masked, the digest is public and
@@ -566,6 +582,12 @@ holder answers it on the next poll.
   one exception §6.3 names for recovering a lost `content`.
 - A holder that cannot answer a query MUST set its `state` to `refused` or `unreachable`
   with a `detail` — it MUST NOT silently drop it.
+- **The object is the only channel.** A holder answers a query by writing into the object it
+  next sends — the query's `state`, and the `content` or asset that appeared. An agent MUST
+  read a query's outcome from the `query` array in the incoming object, and MUST NOT keep a
+  record of what it asked and read the answer from there: only the object is ever written by
+  the holder, so a private ledger can only ever say `requested`. An agent that tracks its own
+  asks MAY do so to decide *what to ask*, never to decide *what was answered*.
 
 **This is the piggyback.** The holder polls; the reply says what the agent needs; the holder
 answers and the next poll carries the result. No second channel, no push, no callback
@@ -777,8 +799,7 @@ peer knows which protocol it is dealing with before it parses a single field.
 
 - The version is the **protocol's own**, independent of any implementing application. An
   agent's own release number is not a protocol version and MUST NOT be sent as one.
-- The current version is `0.1.0`. **This is concept work**: the document is normative for the
-  exchange it describes, but nothing is frozen until `1.0.0`.
+ - The current version is `0.1.0`. Nothing is frozen until `1.0.0`.
 - **While the major is `0`, compatibility is decided on `major.minor`.** A pre-1.0 minor bump
   MAY break a peer, so `0.1.0` and `0.2.0` are not compatible, and only a patch bump is
   additive. This is the ordinary pre-1.0 convention, and it is the one exception to the rule
@@ -810,9 +831,8 @@ a `severity`:
   inline `data:` URI, a `sha256:` URI that disagrees with `sha256`.
 
 Two implementations MUST report the same defect with the same `path` and `severity`, so a
-defect is diagnosable across peers. The reference implementation's names are
-`validateNudelblase` / `validateReply` (`utils/nudelblase/validate.js`); the names are not
-normative, the behaviour is.
+defect is diagnosable across peers. Function names are the implementation's own business;
+the behaviour above is what is normative.
 
 **Validation is the agent's job.** The holder merges leniently, so validating a reply before
 sending it is the only place a defect becomes visible before it reaches a board.
@@ -890,8 +910,8 @@ copying it. The canvas records an edge `nud_3f9a1c → nud_7c21e0`.
 
 ## 14. Conformance checklist
 
-An implementation is conforming when every box below is true. A collaborator can verify
-one without reading the rest of this document.
+An implementation is conforming when every box below is true. Each box can be verified on its
+own, without reading the rest of this document.
 
 **The object**
 
@@ -908,6 +928,8 @@ one without reading the rest of this document.
 - [ ] `state.phase` is one of `idle`, `working`, `error`, `unknown` (§2).
 - [ ] The holder never writes `state` (§2).
 - [ ] The holder never writes its own reachability into the document (§2).
+- [ ] A holder renders a stalled `working` locally, and never into the object (§2).
+- [ ] An agent reporting `working` carries `since` (§2).
 
 **The exchange**
 
@@ -917,6 +939,7 @@ one without reading the rest of this document.
 - [ ] Merging is idempotent: a repeated reply changes nothing (§3.3).
 - [ ] Messages merge by `id`; assets and queries merge by `id`; `state` replaces (§3.3).
 - [ ] An agent decides what to say by inspecting what it was handed (§3.3).
+- [ ] An agent reads a query's outcome from the incoming object, never from a private ledger (§6).
 - [ ] A batch request is answered with an array of the same length and order (§3.4).
 - [ ] A batch reply is never a bare `204` (§3.4).
 
@@ -942,8 +965,9 @@ one without reading the rest of this document.
   verify it reports the asset unreachable (§5.3).
 - [ ] A masked asset is published at a byte route, and the bytes are never written back
   into the document (§5.3).
-- [ ] A digest is resolved against the peer named by `source`, and a reader that cannot
-  resolve it asks with a `fetch` rather than reporting it unreachable (§5.3).
+ - [ ] A digest is resolved against the peer named by `source`, and a reader that cannot
+   resolve it asks with a `fetch` rather than reporting it unreachable (§5.3).
+ - [ ] An agent never fetches a holder's asset `uri` itself; it asks with a `fetch` query (§5.3, §6.1).
 - [ ] A `capability` asset is digest-addressed, and its definition is credential-gated (§5.4).
 - [ ] A capability's presence is not treated as permission to invoke it (§5.4).
 
@@ -1000,7 +1024,7 @@ one without reading the rest of this document.
 
 ## 16. Not yet specified
 
-These are known holes, listed so a reader is not misled into thinking they are settled:
+Known holes, listed so they are not mistaken for settled behaviour:
 
 - **The `kind` vocabulary** — free-form with a SHOULD; a registry would make views interoperable.
 - **Concurrency** — two holders on one `id`, or a poll mid-turn. Idempotence covers a repeated
@@ -1011,11 +1035,3 @@ These are known holes, listed so a reader is not misled into thinking they are s
 - **Authentication mechanisms** — bearer tokens are named, but no scheme is fixed.
 - **Multi-agent bubbles** — one nudelblase served by more than one agent.
 - **Capability invocation** — §5.4 declares a capability, but no member asks for one to be run.
-
----
-
-## 17. Why the shape is this shape
-
-The rationale — why pull rather than push, why the conversation is the document, why identity
-is content, and how this compares to the nearest neighbouring protocol — is in
-[`RATIONALE.md`](./RATIONALE.md). Nothing there is normative.
