@@ -69,6 +69,21 @@ the board dark. `npm run serve` is the plain foreground server, right for `npm r
 
 ### Reach it from the host
 
+**Publish the port from the start** — the cleanest route, and the one the runner provides.
+`moncho-cli` reads `MONCHO_PUBLISH` from the environment it is launched with (so it can live
+in `.env.moncho`, which the runner sources). A bare port publishes on loopback:
+
+```bash
+echo 'MONCHO_PUBLISH=34001' >> .env.moncho
+moncho-cli stop && moncho-cli        # ports are fixed at container creation — a restart alone will not add one
+# then open http://localhost:34001
+```
+
+The value may be `PORT`, `HOST:CONTAINER` or `IP:HOST:CONTAINER` (each with an optional
+`/tcp|/udp`). Anything else is refused by name rather than silently dropped. **Ports are
+fixed when the container is created**, so an existing container that was created without
+`-p` only gains one after `moncho-cli stop` and a fresh run.
+
 **If the host can route to the Docker bridge** (Linux), the container IP is reachable
 directly and no publishing is needed:
 
