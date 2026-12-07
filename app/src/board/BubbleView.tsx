@@ -73,6 +73,8 @@ interface BubbleViewProps {
        * "env" rather than showing a secret it was never given.
        */
       tokenFromEnv?: boolean;
+      /** The §9 credential to spend on this Bubble's agent asset bytes, when one is set. */
+      agentToken?: string;
     handlers: BubbleHandlers;
   }
 
@@ -84,6 +86,7 @@ function BubbleViewImpl({
     assetPanel,
     tokenSet = false,
     tokenFromEnv = false,
+    agentToken,
     handlers,
   }: BubbleViewProps) {
   // The geometry owns the size and every icon's place; this component only draws what
@@ -201,6 +204,13 @@ function BubbleViewImpl({
               messages={messages}
               tint={bubble.color}
               onSend={(text) => handlers.send(bubble.id, text)}
+              activity={{
+                inFlight: bubble.agent.inFlight,
+                phase: bubble.state?.phase,
+                lastStatus: bubble.agent.lastStatus,
+                detail: bubble.state?.detail,
+                lastError: bubble.agent.lastError,
+              }}
             />
           )}
 
@@ -254,13 +264,13 @@ function BubbleViewImpl({
               data-angle={Math.round(slot.angle)}
               data-scale={tileScale(asset)}
             >
-              <AssetView
-                asset={asset}
-                bubble={bubble}
-                resolvedUrl={asset.uri}
-                selected={selected && selectedAssetId === asset.id}
-                handlers={handlers.asset}
-              />
+                <AssetView
+                  asset={asset}
+                  bubble={bubble}
+                  agentToken={agentToken}
+                  selected={selected && selectedAssetId === asset.id}
+                  handlers={handlers.asset}
+                />
             </div>
           );
         })}

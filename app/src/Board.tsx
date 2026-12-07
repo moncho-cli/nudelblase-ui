@@ -539,6 +539,7 @@ export function Board() {
                   handlers={bubbleHandlers}
                   tokenSet={tokenIds.has(bubble.id)}
                   tokenFromEnv={controller.agentToken}
+                  agentToken={controller.agentTokens[bubble.id] ?? controller.agentTokens.env}
                 />
           ))}
         </div>

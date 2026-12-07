@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { TextWidget } from './TextWidget.tsx';
+import { useAssetBytes } from './assetFetch.ts';
 import { aspectBox, assetAspect, clampAspect, tileSizeFor } from './geometry.ts';
 import { normalizeAssetScale, type Asset, type AssetScale, type Bubble } from './model.ts';
 
@@ -23,8 +24,8 @@ export interface AssetHandlers {
 interface AssetViewProps {
   asset: Asset;
   bubble: Bubble;
-  /** A blob-backed asset resolves to a fresh object URL; others use their own. */
-  resolvedUrl?: string;
+  /** The §9 credential to spend on this Bubble's agent bytes, when there is one. */
+  agentToken?: string;
   selected: boolean;
   handlers: AssetHandlers;
 }
@@ -39,10 +40,13 @@ const SIZE_BY_KIND: Record<Asset['kind'], number> = {
   unknown: 64,
 };
 
-export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: AssetViewProps) {
+export function AssetView({ asset, bubble, agentToken, selected, handlers }: AssetViewProps) {
   const [broken, setBroken] = useState(false);
   const size = asset.width || SIZE_BY_KIND[asset.kind];
-  const url = resolvedUrl ?? asset.uri;
+  // Where the bytes are, and — for a credentialed agent asset — the fetched object URL of
+  // them. A public asset is left to the browser to stream; see `assetFetch.ts#useAssetBytes`.
+  const bytes = useAssetBytes(asset, bubble, agentToken);
+  const url = bytes.url;
   const scale = normalizeAssetScale(asset.scale);
 
   /**
@@ -79,6 +83,10 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
   // A URL that changes (blob resolved, or the agent replaced it) deserves a
   // fresh chance to load rather than staying stuck in the broken state.
   useEffect(() => setBroken(false), [url]);
+
+  // §5.2: an unreachable byte route is reported as unreachable, never drawn as present. The
+  // fetch's own failure is one way to be unreachable; the media failing to load is the other.
+  const unreachable = broken || bytes.broken;
 
   return (
     <div
@@ -155,7 +163,7 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
       <div className="asset__label">
         <span className="asset__name">{asset.label}</span>
         {asset.source === 'agent' && <span className="asset__badge">agent</span>}
-        {broken && <span className="asset__badge asset__badge--bad">unreachable</span>}
+        {unreachable && <span className="asset__badge asset__badge--bad">unreachable</span>}
       </div>
 
       {selected && (

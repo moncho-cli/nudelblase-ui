@@ -16,6 +16,8 @@ import { agentEndpoint, mergeAgentReply, pingAgent } from '../app/src/board/merg
 import { SESSION_HEADER } from '../nudelblase/protocol.ts';
 import { boardReducer } from '../app/src/board/store.ts';
 import { normalizeBoard, normalizeAsset } from '../app/src/board/factory.ts';
+import { resolveAssetUrl, assetNeedsCredential } from '../app/src/board/assetFetch.ts';
+import { activityLabel, activityLevel } from '../app/src/board/activity.ts';
 import { DEFAULT_PROTOCOL_CONFIG } from '../app/src/board/model.ts';
 
 /** A stub agent whose behaviour each test sets. */
@@ -57,8 +59,72 @@ function bubbleWithAgent(path = '/') {
 
 const proxy = () => `http://127.0.0.1:${blackboardPort}/api/agent`;
 
+describe('what the agent is doing, for the composer indicator', () => {
+  it('lets an open request outrank everything, since it is the only live fact', () => {
+    // `inFlight` is the transport's report about *now*; a phase is the agent's report about
+    // the last poll. A request open this instant wins, and the agent saying it errored on its
+    // previous turn does not stop that being true.
+    assert.equal(activityLevel({ inFlight: true }), 'working');
+    assert.equal(activityLevel({ inFlight: true, phase: 'error' }), 'working');
+    assert.equal(activityLevel({ inFlight: true, lastStatus: 'error' }), 'working');
+  });
+
+  it('counts the agent saying it is working, even with no request open', () => {
+    // The gap `state` exists to cover: the agent may be finishing work the poll has not seen.
+    assert.equal(activityLevel({ inFlight: false, phase: 'working' }), 'working');
+  });
+
+  it('shows an error for the reported phase, or for a failed exchange', () => {
+    assert.equal(activityLevel({ inFlight: false, phase: 'error' }), 'error');
+    assert.equal(activityLevel({ inFlight: false, lastStatus: 'error' }), 'error');
+  });
+
+  it('does not shout about an agent that says it does not know', () => {
+    // `unknown` is the agent admitting it cannot say; drawing it red would cry wolf.
+    assert.equal(activityLevel({ inFlight: false, phase: 'unknown' }), 'none');
+    assert.equal(activityLevel({ inFlight: false }), 'none');
+  });
+
+  it('prefers the reported words for the tooltip, and falls back to a plain one', () => {
+    assert.equal(activityLabel({ inFlight: false, phase: 'working', detail: 'reading logs' }, 'working'), 'reading logs');
+    assert.equal(activityLabel({ inFlight: true }, 'working'), 'working…');
+    assert.equal(activityLabel({ inFlight: false, lastStatus: 'error', lastError: 'fetch failed' }, 'error'), 'fetch failed');
+  });
+});
+
+describe('where an agent-hosted asset bytes are', () => {
+  const holder = 'http://board.example';
+  const bubbleWithAgent = (agentUri) => ({ config: { agentUri } });
+
+  it('resolves a relative agent URI against the agent, not the board', () => {
+    // section 5: a consumer resolves the URI as given, a relative one against the serving peer.
+    const asset = { id: 'a1', uri: '/asset/a1', source: 'agent' };
+    assert.equal(
+      resolveAssetUrl(asset, bubbleWithAgent('https://agent.example/nudelblase'), holder),
+      'https://agent.example/asset/a1',
+    );
+  });
+
+  it('resolves a relative holder URI against the board, and leaves an absolute one alone', () => {
+    const held = { id: 'a2', uri: '/api/content/a2', source: 'holder' };
+    assert.equal(resolveAssetUrl(held, bubbleWithAgent('https://agent.example'), holder), `${holder}/api/content/a2`);
+
+    const absolute = { id: 'a3', uri: 'https://cdn.example/a3.png', source: 'agent' };
+    assert.equal(resolveAssetUrl(absolute, bubbleWithAgent('https://agent.example'), holder), 'https://cdn.example/a3.png');
+  });
+
+  it('spends the credential only on an agent asset that has a token', () => {
+    const agentAsset = { id: 'a1', uri: 'https://agent.example/a1', source: 'agent' };
+    const heldAsset = { id: 'a2', uri: '/api/content/a2', source: 'holder' };
+
+    assert.equal(assetNeedsCredential(agentAsset, 'https://agent.example/a1', 'secret'), true);
+    assert.equal(assetNeedsCredential(agentAsset, 'https://agent.example/a1', undefined), false, 'no token, nothing to spend');
+    assert.equal(assetNeedsCredential(heldAsset, '/api/content/a2', 'secret'), false, 'the board serves these itself');
+  });
+});
+
 describe('the asset shape the protocol now defines', () => {
-  it('reads a `view` object, which is where §5 nests presentation', () => {
+  it('reads a `view` object, which is where section 5 nests presentation', () => {
     // The protocol carries presentation nested; this board stores it flat. An agent that sends
     // the shape the document describes must not have its geometry silently dropped.
     const asset = normalizeAsset({

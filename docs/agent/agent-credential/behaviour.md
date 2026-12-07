@@ -98,6 +98,30 @@ because a token set once for the whole board leaks further than one card's, not 
 The card says `env — type to override` when a Bubble has no token of its own but the
 environment covers it, so a credential that is present does not read as absent.
 
+## The asset channel is where the credential earns its keep
+
+§5.2 names the problem the token creates: `<img src>` cannot send an `Authorization` header,
+so an agent that guards its own asset bytes — §5.1 says it MAY — is unreadable from a browser
+view. `app/src/board/assetFetch.ts` is the way through, and it is the only place asset bytes
+are resolved.
+
+`app/src/board/assetFetch.ts#resolveAssetUrl` is §5's first rule. An asset URI is resolved
+against the origin of the peer named by `source` — the agent's, for `source: 'agent'`, this
+board's for `source: 'holder'`. Handing `asset.uri` straight to the media, which is what the
+tile used to do, resolves a relative URI against **the board**, so an agent's `/asset/a1` was
+looked for on the board and never found.
+
+`app/src/board/assetFetch.ts#useAssetBytes` is the second. A public asset keeps the browser's
+own streaming. An agent asset **with a token set** is fetched here instead, and the media is
+handed a `blob:` URL of the reply — which is what gets the credential onto the request without
+a query parameter, the thing §5.2 warns must never carry a long-lived token. The object URL is
+revoked when the asset, its URL or the token changes, so a board that polls does not leak one
+per tick.
+
+A `401` or an unreachable route is `unreachable`, per §5.2 — never drawn as present. That is
+`app/src/board/AssetView.tsx#AssetView`'s badge, now raised by the fetch's own failure as well
+as by the media's.
+
 ## Proven by
 
 `tests/agent-credential.test.mjs` — the store's none-versus-set rule, the safe-hop decision on

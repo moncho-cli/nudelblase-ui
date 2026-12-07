@@ -269,6 +269,33 @@
   align-self: center;
 }
 
+/* A message is rendered markdown, so the box has to be a *message* box rather than a tile.
+   `.md` is sized for a widget — it fills its tile and turns off selection — which is wrong
+   here: a line of chat is as tall as its content and its text is the user's to copy. The
+   block styles inside (`md__p`, `md__list`, `md__pre`) are shared and unchanged, so a
+   heading and a fenced block look the same in a message as in a document. */
+.md--msg {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  /* Text selection is the point of a transcript, even though the board turns it off
+     elsewhere: a user reading an agent's answer wants to copy out of it. */
+  user-select: text;
+}
+
+/* The first and last block sit flush in the bubble, so an answer is not padded top and
+   bottom by margins that were meant to separate paragraphs from each other. */
+.md--msg > :first-child {
+  margin-top: 0;
+}
+
+.md--msg > :last-child {
+  margin-bottom: 0;
+}
   .bubble__agent-dot {
   width: 6px;
   height: 6px;

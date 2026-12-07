@@ -21,6 +21,9 @@ code:
   - app/src/board/agentTokenStore.ts#clearAgentToken
   - app/src/board/agentTokenStore.ts#loadAgentTokenIds
   - app/src/board/BubbleToolbar.tsx#BubbleToolbar
+  - app/src/board/assetFetch.ts#resolveAssetUrl
+  - app/src/board/assetFetch.ts#assetNeedsCredential
+  - app/src/board/assetFetch.ts#useAssetBytes
 tests:
   - tests/agent-credential.test.mjs#lets the dev hatch excuse an insecure hop, while still refusing by default
   - tests/agent-credential.test.mjs#stores a token and removes it when the value is blank
@@ -37,3 +40,6 @@ tests:
   - tests/agent-credential.test.mjs#publishes the default URL and only whether a token is set, never its value
   - tests/agent-credential.test.mjs#spends the environment token when a Bubble has none of its own
   - tests/agent-credential.test.mjs#refuses the environment token over an insecure hop just as it refuses a stored one
+  - tests/agent-roundtrip.test.mjs#resolves a relative agent URI against the agent, not the board
+  - tests/agent-roundtrip.test.mjs#resolves a relative holder URI against the board, and leaves an absolute one alone
+  - tests/agent-roundtrip.test.mjs#spends the credential only on an agent asset that has a token

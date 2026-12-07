@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { parseMarkdown, type Block, type Inline } from './markdown.ts';
+import { Markdown } from './Markdown.tsx';
 
 /**
  * A text or markdown asset, shown as a **widget that displays its contents**.
@@ -16,9 +16,9 @@ import { parseMarkdown, type Block, type Inline } from './markdown.ts';
  * way of saying "this one is big enough to be looked at", which is the same condition as
  * "worth the bytes".
  *
- * Nothing here builds HTML. `parseMarkdown` returns a tree and this walks it into React
- * elements, so the text is escaped by React rather than injected — which is what makes it
- * safe to render a document that arrived from another peer.
+ * The markup is built by `app/src/board/Markdown.tsx`, which is the board's one markdown
+ * renderer and is shared with the conversation. It walks a parse tree into React elements,
+ * so text from another peer is escaped rather than injected.
  */
 
 interface TextWidgetProps {
@@ -33,94 +33,6 @@ const MAX_CHARS = 8000;
 
 /** The largest response we will render, so a huge file cannot hang the tab. */
 const MAX_BYTES = 512 * 1024;
-
-function InlineRun({ node }: { node: Inline }) {
-  switch (node.type) {
-    case 'code':
-      return <code className="md__code">{node.value}</code>;
-    case 'strong':
-      return <strong>{node.value}</strong>;
-    case 'em':
-      return <em>{node.value}</em>;
-    case 'link':
-      // `rel` and `target` together: the href is already scheme-checked, and a document
-      // opened from another peer must not get a handle on this window.
-      return (
-        <a href={node.href} target="_blank" rel="noreferrer noopener">
-          {node.value}
-        </a>
-      );
-    default:
-      return <>{node.value}</>;
-  }
-}
-
-function Inline({ nodes }: { nodes: Inline[] }) {
-  return (
-    <>
-      {nodes.map((node, index) => (
-        <InlineRun key={index} node={node} />
-      ))}
-    </>
-  );
-}
-
-function Blocks({ blocks }: { blocks: Block[] }) {
-  return (
-    <>
-      {blocks.map((block, index) => {
-        switch (block.type) {
-          case 'heading': {
-            const Tag = `h${block.level}` as 'h1' | 'h2' | 'h3';
-            return (
-              <Tag key={index} className="md__heading">
-                <Inline nodes={block.inline} />
-              </Tag>
-            );
-          }
-          case 'list':
-            return block.ordered ? (
-              <ol key={index} className="md__list">
-                {block.items.map((item, itemIndex) => (
-                  <li key={itemIndex}>
-                    <Inline nodes={item} />
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <ul key={index} className="md__list">
-                {block.items.map((item, itemIndex) => (
-                  <li key={itemIndex}>
-                    <Inline nodes={item} />
-                  </li>
-                ))}
-              </ul>
-            );
-          case 'code':
-            return (
-              <pre key={index} className="md__pre">
-                <code>{block.text}</code>
-              </pre>
-            );
-          case 'quote':
-            return (
-              <blockquote key={index} className="md__quote">
-                <Inline nodes={block.inline} />
-              </blockquote>
-            );
-          case 'rule':
-            return <hr key={index} className="md__rule" />;
-          default:
-            return (
-              <p key={index} className="md__p">
-                <Inline nodes={block.inline} />
-              </p>
-            );
-        }
-      })}
-    </>
-  );
-}
 
 export function TextWidget({ url, active }: TextWidgetProps) {
   const [state, setState] = useState<
@@ -176,10 +88,5 @@ export function TextWidget({ url, active }: TextWidgetProps) {
     return <span className="md__status">loading…</span>;
   }
 
-  const text = state.text.slice(0, MAX_BYTES);
-  return (
-    <div className="md">
-      <Blocks blocks={parseMarkdown(text)} />
-    </div>
-  );
+  return <Markdown source={state.text.slice(0, MAX_BYTES)} />;
 }

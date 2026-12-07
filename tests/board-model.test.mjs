@@ -659,12 +659,15 @@ describe('geometry', () => {
     assert.match(view, /<TextWidget url=\{url\} active=\{roomToRead\}/, 'a text asset renders the widget');
     assert.match(view, /roomToRead = scale >= 2/, 'fetched only once the tile is readable');
 
-    // The widget is the thing that must not fetch at 1x, and it must not build HTML: a
-    // parse tree walked into elements is what makes untrusted input safe by construction.
     const widget = await readFile('app/src/board/TextWidget.tsx', 'utf8');
     assert.match(widget, /if \(!active \|\| !url\) return;/, 'no fetch until it is worth fetching');
-    assert.doesNotMatch(widget, /dangerouslySetInnerHTML/, 'never injects markup');
-    assert.match(widget, /parseMarkdown\(/, 'renders a parsed tree');
+
+    // Nothing on the render path may build HTML: a parse tree walked into elements is what
+    // makes text from another peer safe by construction. The clone walks it, which is why
+    // both readers now share one renderer (`app/src/board/Markdown.tsx`).
+    const renderer = await readFile('app/src/board/Markdown.tsx', 'utf8');
+    assert.doesNotMatch(renderer, /dangerouslySetInnerHTML/, 'never injects markup');
+    assert.match(renderer, /parseMarkdown\(/, 'renders a parsed tree');
 
     // An image is drawn rather than described, and fills its tile at whatever scale the
     // ring made room for.

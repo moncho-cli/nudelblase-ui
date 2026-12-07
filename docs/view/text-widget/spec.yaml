@@ -3,6 +3,8 @@ domain: view
 summary: A text or markdown asset shows its contents in place, rendered from a parsed tree rather than from HTML.
 code:
   - app/src/board/TextWidget.tsx#TextWidget
+  - app/src/board/Markdown.tsx#Markdown
+  - app/src/board/Markdown.tsx#Blocks
   - app/src/board/markdown.ts#parseMarkdown
   - app/src/board/markdown.ts#parseInline
   - app/src/board/markdown.ts#safeHref

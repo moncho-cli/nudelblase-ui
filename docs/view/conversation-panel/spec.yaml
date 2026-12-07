@@ -3,11 +3,20 @@ domain: view
 summary: The slim conversation at the centre of a Bubble, and its composer.
 code:
   - app/src/board/ConversationPanel.tsx#ConversationPanel
+  - app/src/board/Markdown.tsx#Markdown
   - app/src/board/model.ts#Conversation
   - app/src/board/model.ts#ConversationMessage
   - app/src/board/model.ts#MessageRole
   - app/src/board/model.ts#BubbleConfig
   - app/src/board/model.ts#lodFor
   - app/src/board/factory.ts#createMessage
+  - app/src/board/activity.ts#activityLevel
+  - app/src/board/activity.ts#activityLabel
 tests:
   - tests/board-model.test.mjs#appends a conversation message with the requested role
+  - tests/board-model.test.mjs#shows a text asset as its contents instead of an icon, once it is big enough to read
+  - tests/agent-roundtrip.test.mjs#lets an open request outrank everything, since it is the only live fact
+  - tests/agent-roundtrip.test.mjs#counts the agent saying it is working, even with no request open
+  - tests/agent-roundtrip.test.mjs#shows an error for the reported phase, or for a failed exchange
+  - tests/agent-roundtrip.test.mjs#does not shout about an agent that says it does not know
+  - tests/agent-roundtrip.test.mjs#prefers the reported words for the tooltip, and falls back to a plain one

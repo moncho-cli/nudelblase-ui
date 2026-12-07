@@ -77,3 +77,75 @@
   opacity: 0.35;
   cursor: default;
 }
+
+/* The indicator beside the composer. Three states, and `none` is one of them: an indicator that
+   is always present stops reading as information, so `none` is a zero-width box that keeps the
+   field's place rather than a dimmed glyph that looks like something. */
+.composer__activity {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+
+.composer__activity[data-level='none'] {
+  width: 0;
+}
+
+/* A ring with one edge in the tint: the classic spinner, and it reads as "in progress" rather
+   than "broken" because it turns. `prefers-reduced-motion` below stops the turning for anyone
+   who asked, and leaves a static ring that still says the agent is busy. */
+.composer__activity[data-level='working']::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--bubble-tint) 30%, transparent);
+  border-top-color: var(--bubble-tint);
+  animation: spin 0.7s linear infinite;
+}
+
+/* A dot, not a ring: an error is a state to notice, not a wait to sit through. The warn colour
+   rather than the bad one — the agent said something about itself, and an agent error is not
+   the same as an unreachable board. */
+.composer__activity[data-level='error']::before {
+  content: '!';
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--board-warn) 26%, transparent);
+  color: var(--board-warn);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* For a reader who cannot see it: the same sentence that is the tooltip. Visually hidden rather
+   than removed, because the live region is what announces a change. */
+.composer__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__activity[data-level='working']::before {
+    animation: none;
+  }
+}

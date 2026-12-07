@@ -43,7 +43,7 @@ tests:
   - tests/nudelblase-protocol.test.mjs#ignores a query string and fragment when inferring
   - tests/nudelblase-exchange.test.mjs#replaces the agent state wholesale, so a phase can move without a stale detail
   - tests/nudelblase-exchange.test.mjs#leaves a held state alone when the reply says nothing about it
-  - tests/agent-roundtrip.test.mjs#reads a `view` object, which is where §5 nests presentation
+  - tests/agent-roundtrip.test.mjs#reads a `view` object, which is where section 5 nests presentation
   - tests/agent-roundtrip.test.mjs#still reads the flat spelling, and lets `view` win when both are present
   - tests/agent-roundtrip.test.mjs#keeps the geometry a partial update left out, through a reply
   - tests/agent-roundtrip.test.mjs#carries `sha256` when a producer supplies it
