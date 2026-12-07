@@ -19,7 +19,7 @@ import { after, describe, it } from 'node:test';
 
 import { pingsForDue, runDuePings } from '../app/src/board/agentLoop.ts';
 
-import { createBlackboardServer } from '../api/server.js';
+import { createBlackboardServer, mocksEnabled } from '../api/server.js';
 import {
   answerMock,
   assetUriFor,
@@ -33,6 +33,7 @@ import { createBubble } from '../app/src/board/factory.ts';
 import { mergeAgentReply, pingAgent } from '../app/src/board/merge.ts';
 import {
   MOCK_AGENT_PREFIX,
+  MOCK_ASSET_PREFIX,
   MOCK_PATHS,
   brief,
   mockAgentUri,
@@ -437,7 +438,7 @@ describe('mock agent: over HTTP', () => {
   it('reaches the mock through the blackboard server, on the same address the view uses', async () => {
     // This is the mount, proved: the view POSTs to `/api/agent`, the server forwards to the
     // Bubble's `agentUri`, and that URI is the mock's own route on this very process.
-    const server = createBlackboardServer();
+    const server = createBlackboardServer({ mocks: true });
     await new Promise((ready) => server.listen(0, ready));
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
@@ -586,5 +587,55 @@ describe('the polling loop', () => {
       'a Bubble already being asked is not asked again',
     );
     assert.deepEqual(pingsForDue([bubble], Date.now(), false, new Set()), [], 'and not when polling is off');
+  });
+});
+
+describe('the mock switch, so a board can be pointed at a real agent', () => {
+  it('defaults off, and turns on for any spelling of yes', () => {
+    // Off by default: the board is for real agents, and a mock that answers on its own is a
+    // silent second opinion nobody asked for. The demo is an opt-in, so a fresh server
+    // never serves one until it is asked to.
+    assert.equal(mocksEnabled(undefined), false, 'unset means the demo is off');
+    assert.equal(mocksEnabled(''), false, 'empty means untouched');
+    for (const on of ['1', 'true', 'on', 'yes', 'enabled', ' ON ']) {
+      assert.equal(mocksEnabled(on), true, `${on} must switch the demo on`);
+    }
+    for (const off of ['0', 'false', 'off', 'no', 'disabled']) {
+      assert.equal(mocksEnabled(off), false, `${off} must leave the demo off`);
+    }
+  });
+
+  it('serves the mock routes when on, and not at all when off', async () => {
+    // Off means *not mounted*, so the mock answers the ordinary unknown-endpoint 404 rather
+    // than a scripted reply — a board pointed at a real agent has no silent second opinion.
+    for (const [mocks, expected] of [
+      [true, 200],
+      [false, 404],
+    ]) {
+      const server = createBlackboardServer({ mocks });
+      await new Promise((ready) => server.listen(0, ready));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      try {
+        const response = await fetch(`${base}${MOCK_ASSET_PREFIX}${metrics.id}/throughput.svg`);
+        assert.equal(response.status, expected, `mocks=${mocks} must answer ${expected}`);
+        if (!mocks) assert.match((await response.json()).error, /unknown endpoint/);
+      } finally {
+        await new Promise((done) => server.close(done));
+      }
+    }
+  });
+
+  it('advertises the same answer on the config route, so the view never has to guess', async () => {
+    for (const mocks of [true, false]) {
+      const server = createBlackboardServer({ mocks });
+      await new Promise((ready) => server.listen(0, ready));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      try {
+        const config = await (await fetch(`${base}/api/config`)).json();
+        assert.equal(config.mocks, mocks, 'the server owns the switch and says so');
+      } finally {
+        await new Promise((done) => server.close(done));
+      }
+    }
   });
 });

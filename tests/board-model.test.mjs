@@ -75,7 +75,7 @@ import {
   normalizeBoard,
 } from '../app/src/board/factory.ts';
 import { mergeAgentReply, mergeAssets, mergeMessages } from '../app/src/board/merge.ts';
-import { boardReducer, visibleLooseAssets } from '../app/src/board/store.ts';
+import { boardReducer, bubbleTabs, visibleLooseAssets } from '../app/src/board/store.ts';
 
 const viewport = { width: 1200, height: 800 };
 
@@ -799,6 +799,50 @@ describe('board chrome', () => {
       'a Bubble press keeps an asset selection alive',
     );
   });
+
+  it('reserves the width of every chip whose text changes on its own', async () => {
+    // The flicker this pins: the "N agents working" chip used to be *mounted* while an
+    // agent worked, which widened the stats; the tab strip is the flex item that yields, so
+    // the whole row of tabs re-flowed twice per poll. The invariant is that a chip which
+    // appears and disappears leaves its box behind, so it is asserted rather than trusted.
+    const hud = await readFile('app/src/board/BoardHud.tsx', 'utf8');
+
+    assert.match(hud, /className="hud__working"/, 'the working chip is always rendered');
+    assert.match(
+      hud,
+      /data-active=\{inFlight > 0 \? 'true' : 'false'\}/,
+      'and it reports whether it is active rather than being conditionally mounted',
+    );
+    assert.doesNotMatch(
+      hud,
+      /inFlight > 0 &&/,
+      'a conditional mount is exactly the re-flow this replaced',
+    );
+
+    const css = await readStyles();
+    // `visibility` keeps the box in the layout; `display: none` would not, and is the
+    // subtle way to reintroduce the same bug.
+    const hidden = css.match(/\.hud__working\[data-active='false'\] \{([^}]*)\}/)?.[1] ?? '';
+    assert.ok(hidden, 'the inactive chip needs a rule of its own');
+    assert.match(hidden, /visibility:\s*hidden/, 'hidden keeps the width; `display: none` would not');
+    assert.doesNotMatch(hidden, /display:\s*none/);
+
+    const working = css.match(/\n\.hud__working \{([^}]*)\}/)?.[1] ?? '';
+    assert.ok(working, 'the .hud__working rule must exist');
+    assert.match(working, /min-width:/, 'its width is reserved for the longest reading');
+    assert.match(working, /white-space:\s*nowrap/, 'so a count that grows never wraps');
+
+    // The save status has the same shape of problem (`saved` ↔ `saving…` on every autosave),
+    // and it sits in the same row — so it is reserved too.
+    const status = css.match(/\.hud__status \{([^}]*)\}/)?.[1] ?? '';
+    assert.ok(status, 'the .hud__status rule must exist');
+    assert.match(status, /min-width:/, 'the save chip holds its width across its own two readings');
+
+    // And the strip must not change the bar's *height* when it overflows.
+    const tabs = css.match(/\n\.hud__tabs \{([^}]*)\}/)?.[1] ?? '';
+    assert.ok(tabs, 'the .hud__tabs rule must exist');
+    assert.match(tabs, /scrollbar-gutter:\s*stable/, 'the scrollbar track is reserved, not appearing');
+  });
 });
 
 describe('factory', () => {
@@ -1143,6 +1187,26 @@ describe('board reducer', () => {
 
     const overlapping = { minX: half - 1, minY: -half, maxX: half + 100, maxY: half };
     assert.equal(visibleLooseAssets(board, overlapping).length, 1, 'an overlapping tile is kept');
+  });
+
+  it('lists every bubble as a tab in board order, culling none of them', () => {
+    // The tab strip is the one derived list that is *not* filtered to the viewport. Every other
+    // list is culled because mounting a Bubble costs a DOM subtree; a tab costs a button, and a
+    // strip that hid the Bubbles you cannot see would defeat the only job it has — reaching them.
+    let state = { board: normalizeBoard(undefined), selectedId: null, lod: 'full' };
+    for (const [id, x] of [['far', 90_000], ['near', 0], ['edge', 600]]) {
+      state = boardReducer(state, { type: 'addBubble', input: { x, y: 0 }, id });
+    }
+
+    const tabs = bubbleTabs(state.board);
+    assert.deepEqual(tabs.map((tab) => tab.id), ['far', 'near', 'edge'], 'board order, not distance');
+    assert.equal(tabs.length, 3, 'a Bubble a long way off screen still has a tab');
+
+    // A tab carries what the strip draws with: the name it shows and the accent it wears.
+    const first = state.board.objects[0];
+    assert.equal(tabs[0].label, first.label);
+    assert.equal(tabs[0].color, first.color);
+    assert.deepEqual(bubbleTabs(normalizeBoard(undefined)), [], 'an empty board has an empty strip');
   });
 });
 

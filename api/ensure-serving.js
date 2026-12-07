@@ -16,6 +16,8 @@
  *
  * An entry point, not a module — it exports nothing, like `app/src/main.tsx`.
  */
+// Loaded first, so `PORT` below is the one the board's own `.env` names.
+import './env.js';
 import { spawn } from 'node:child_process';
 
 const PORT = Number(process.env.PORT ?? 34001);

@@ -9,7 +9,19 @@ code:
   - app/src/board/useElementSize.ts#Size
   - app/src/board/store.ts#visibleBubbles
   - app/src/board/camera.ts#layerTransform
+  - app/src/board/BoardHud.tsx#BoardHud
+  - app/src/board/BoardHud.tsx#BoardHudProps
+  - app/src/board/camera.ts#focusCamera
+  - app/src/board/camera.ts#FOCUS_PADDING
+  - app/src/board/store.ts#bubbleTabs
+  - app/src/board/store.ts#BubbleTab
 tests:
   - tests/board-camera.test.mjs#mounts only the bubbles the viewport can see
   - tests/board-camera.test.mjs#brings a far bubble into view once the camera pans to it
+  - tests/board-camera.test.mjs#magnifies past 100% where the whole-board fit refuses
+  - tests/board-camera.test.mjs#frames a real bubble inside the viewport at whatever scale it takes
+  - tests/board-camera.test.mjs#keeps the focused bubble centred, so the tab lands it under the eye
+  - tests/board-camera.test.mjs#falls back to a neutral camera when there is nothing to frame
   - tests/board-model.test.mjs#keeps the board unselectable but leaves text fields selectable
+    - tests/board-model.test.mjs#lists every bubble as a tab in board order, culling none of them
+    - tests/board-model.test.mjs#reserves the width of every chip whose text changes on its own

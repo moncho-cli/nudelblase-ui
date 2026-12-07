@@ -103,6 +103,54 @@ export function fitCamera(
 }
 
 /**
+ * The clear air a *focused* Bubble keeps around itself, in px.
+ *
+ * Smaller than the whole-board fit's margin: framing everything wants breathing room so
+ * the outermost Bubbles do not sit on the edge, whereas framing *one* is a request to see
+ * that one properly, and a wide margin would spend the viewport on empty board.
+ */
+export const FOCUS_PADDING = 72;
+
+/**
+ * A camera that frames **one** Bubble, filling the viewport with it.
+ *
+ * Deliberately not `fitCamera`: that one never magnifies past 100%, because blowing a
+ * lone Bubble up to fill the screen is disorienting when the user asked to see the whole
+ * board. Here the opposite is wanted — the user named *this* Bubble, and the only useful
+ * answer is to fill the view with it — so the ceiling is the camera's own `maxZoom`
+ * rather than 1.
+ *
+ * The floor still applies, because a Bubble far larger than the viewport must frame
+ * without shrinking past the point where it is a speck.
+ */
+export function focusCamera(
+  bounds: Bounds | null,
+  viewport: Viewport,
+  config: Pick<BoardConfig, 'minZoom' | 'maxZoom'>,
+  padding = FOCUS_PADDING,
+): Camera {
+  if (!bounds || viewport.width === 0 || viewport.height === 0) {
+    return { x: 0, y: 0, zoom: 1 };
+  }
+
+  const width = Math.max(1, bounds.maxX - bounds.minX);
+  const height = Math.max(1, bounds.maxY - bounds.minY);
+  // A viewport narrower than twice the padding leaves no room to frame anything; taking the
+  // larger of 1 and the remainder keeps the division positive instead of flipping the zoom.
+  const room = {
+    width: Math.max(1, viewport.width - padding * 2),
+    height: Math.max(1, viewport.height - padding * 2),
+  };
+  const zoom = clamp(Math.min(room.width / width, room.height / height), config.minZoom, config.maxZoom);
+
+  return {
+    x: (bounds.minX + bounds.maxX) / 2,
+    y: (bounds.minY + bounds.maxY) / 2,
+    zoom,
+  };
+}
+
+/**
  * The CSS transform placing a board coordinate at `camera` in the middle of the
  * viewport. One transform on one layer is what makes panning thousands of
  * Bubbles cheap: the browser moves a single composited element.

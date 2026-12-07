@@ -77,7 +77,19 @@ export function useAgentPolling(controller: BoardController, enabled = true): Ag
   useEffect(() => {
     if (!signature) return;
     void runDuePings(state.board.objects, Date.now(), enabled, {
-      ping: (bubble) => pingAgent(bubble),
+      ping: (bubble) =>
+        pingAgent(bubble, {
+          transport: controller.transport,
+          // Direct mode needs the credential in the page to put it in the header; proxy mode
+          // passes none and lets the server attach its own (`app/src/board/merge.ts#pingAgent`).
+          token:
+            controller.transport === 'direct'
+              ? // A token stored for this Bubble wins; otherwise the board-wide one stands in, which
+                // is what spares the same token being pasted into every card. It is published under
+                // `env`, a key no Bubble id can be (`api/agent-tokens.js#isAgentId`).
+                controller.agentTokens[bubble.id] ?? controller.agentTokens.env
+              : undefined,
+        }),
       dispatch,
       pending: pendingRef.current,
       mounted: () => mountedRef.current,

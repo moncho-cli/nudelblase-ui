@@ -6,11 +6,16 @@ code:
   - nudelblase/model.ts#AssetScale
   - nudelblase/model.ts#ASSET_SCALES
   - nudelblase/model.ts#normalizeAssetScale
+  - nudelblase/model.ts#AssetView
+  - nudelblase/model.ts#assetViewOf
   - app/src/board/geometry.ts#tileSizeFor
   - app/src/board/geometry.ts#widestTile
   - app/src/board/geometry.ts#radiusForTile
   - nudelblase/model.ts#Nudelblase
   - nudelblase/model.ts#NudelblaseConfig
+  - nudelblase/model.ts#NudelblaseState
+  - nudelblase/model.ts#AgentPhase
+  - app/src/board/factory.ts#normalizeState
   - nudelblase/model.ts#ProtocolConfig
   - nudelblase/model.ts#ViewConfig
   - nudelblase/model.ts#PROTOCOL_CONFIG_KEYS
@@ -21,6 +26,9 @@ code:
   - nudelblase/model.ts#AssetKind
   - nudelblase/model.ts#AssetLayout
   - nudelblase/model.ts#AssetSource
+  - nudelblase/model.ts#NudelblaseRequest
+  - nudelblase/model.ts#RequestKind
+  - nudelblase/model.ts#RequestState
   - nudelblase/model.ts#MessageRole
   - nudelblase/model.ts#DEFAULT_PROTOCOL_CONFIG
   - nudelblase/model.ts#inferAssetKind
@@ -33,3 +41,9 @@ tests:
   - tests/nudelblase-protocol.test.mjs#leaves how a board draws a nudelblase to the view
   - tests/nudelblase-protocol.test.mjs#infers a kind from media type before the URI
   - tests/nudelblase-protocol.test.mjs#ignores a query string and fragment when inferring
+  - tests/nudelblase-exchange.test.mjs#replaces the agent state wholesale, so a phase can move without a stale detail
+  - tests/nudelblase-exchange.test.mjs#leaves a held state alone when the reply says nothing about it
+  - tests/agent-roundtrip.test.mjs#reads a `view` object, which is where §5 nests presentation
+  - tests/agent-roundtrip.test.mjs#still reads the flat spelling, and lets `view` win when both are present
+  - tests/agent-roundtrip.test.mjs#keeps the geometry a partial update left out, through a reply
+  - tests/agent-roundtrip.test.mjs#carries `sha256` when a producer supplies it

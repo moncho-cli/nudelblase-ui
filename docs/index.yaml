@@ -20,9 +20,11 @@ specs:
   - docs/view/text-widget/spec.yaml
   - docs/view/served-view/spec.yaml
   - docs/api/board-persistence/spec.yaml
+  - docs/api/environment/spec.yaml
   - docs/agent/wire-protocol/spec.yaml
   - docs/agent/polling-schedule/spec.yaml
   - docs/agent/mock-agent/spec.yaml
+  - docs/agent/agent-credential/spec.yaml
   - docs/protocol/nudelblase-object/spec.yaml
   - docs/protocol/protocol-versioning/spec.yaml
   - docs/protocol/exchange-channel/spec.yaml

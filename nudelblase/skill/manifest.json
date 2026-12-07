@@ -6,7 +6,7 @@
   "metadata": {
     "version": "1.0.0",
     "protocol": "nudelblase",
-      "protocolVersion": "1.1.1"
+      "protocolVersion": "1.2.0"
   },
   "protocol": {
     "accepts": ">=1.1.0 <2.0.0",

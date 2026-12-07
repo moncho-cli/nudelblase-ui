@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
-import { boardBounds } from '../app/src/board/geometry.ts';
-import { fitCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from '../app/src/board/camera.ts';
+import { boardBounds, bubbleBounds } from '../app/src/board/geometry.ts';
+import { fitCamera, focusCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from '../app/src/board/camera.ts';
 import { BOARD_SURFACE_ATTRIBUTE, panStart } from '../app/src/board/panning.ts';
 import { createBubble, normalizeBoard } from '../app/src/board/factory.ts';
 import { screenToBoard, viewportBounds } from '../app/src/board/geometry.ts';
@@ -111,6 +111,19 @@ describe('panning', () => {
     assert.deepEqual(panStart(bubble(), 2), { pan: false, deselect: false });
   });
 
+  it('does not mistake an object for the plane it is drawn on', () => {
+    // The regression this guards, in full: the surface is an *ancestor* of every Bubble,
+    // asset and panel, so asking `closest` answered "yes, bare plane" for a press on a
+    // remove button. The board then cleared the selection, and the button unmounted before
+    // its click could fire — every remove button on the board silently stopped working.
+    const button = {
+      matches: () => false,
+      // A real button really does have a surface above it; that is the whole trap.
+      closest: () => ({}),
+    };
+    assert.deepEqual(panStart(button, 0), { pan: false, deselect: false });
+  });
+
   it('treats a press with no element as a press on nothing', () => {
     // `event.target` is never null in a browser, but the rule must not throw on a target
     // that cannot be interrogated — a detached node, or a test's stand-in.
@@ -151,22 +164,28 @@ describe('panning', () => {
 /**
  * A stand-in for what a press landed on.
  *
- * `panStart` reads exactly one thing off the target — whether it is inside the board's own
+ * `panStart` reads exactly one thing off a target — whether the target *is* the board's own
  * surface — so the stub answers that question and nothing else. That keeps the test about
- * the *rule* rather than about a rendered React tree, which is why the rule was worth
+ * the rule rather than about a rendered React tree, which is why the rule was worth
  * extracting from the component in the first place.
+ *
+ * `underSurface` is the trap, and it is deliberate. Every object on the board is a
+ * descendant of the surface, so `closest` would find one *above* a Bubble, a panel and a
+ * remove button alike. A stub that answered only `matches` would let that mistake back in
+ * silently, so this one answers both and they disagree — an object is under the surface and
+ * is not the surface.
  */
-function targetOnSurface(onSurface) {
-  // Only `closest` is read off a target, so that is the whole stand-in.
+function targetOnSurface(onSurface, { underSurface = false } = {}) {
+  const hit = (selector) => selector === `[${BOARD_SURFACE_ATTRIBUTE}]`;
   return {
-    closest: (selector) =>
-      onSurface && selector === `[${BOARD_SURFACE_ATTRIBUTE}]` ? {} : null,
+    matches: (selector) => onSurface && hit(selector),
+    closest: (selector) => (onSurface || underSurface) && hit(selector) ? {} : null,
   };
 }
 
 const surface = () => targetOnSurface(true);
-const bubble = () => targetOnSurface(false);
-const panel = () => targetOnSurface(false);
+const bubble = () => targetOnSurface(false, { underSurface: true });
+const panel = () => targetOnSurface(false, { underSurface: true });
 
 describe('zoom to fit', () => {
   it('frames every bubble inside the viewport with margin', () => {
@@ -191,6 +210,59 @@ describe('zoom to fit', () => {
   it('falls back to a neutral camera for an empty board or zero viewport', () => {
     assert.deepEqual(fitCamera(null, viewport, limits), { x: 0, y: 0, zoom: 1 });
     assert.deepEqual(fitCamera(null, { width: 0, height: 0 }, limits), { x: 0, y: 0, zoom: 1 });
+  });
+});
+
+describe('focusing one bubble', () => {
+  it('magnifies past 100% where the whole-board fit refuses', () => {
+    // The two fits differ in exactly this, and it is why they are two functions: framing
+    // everything stops at 100% so a lone Bubble does not fill the screen, while framing *one*
+    // is a request to see that Bubble properly — its only ceiling is the camera's own maxZoom.
+    //
+    // The bounds are deliberately small. A real Bubble's circle is over 1000px across, so it
+    // frames *below* 1:1 in any ordinary viewport whichever function is asked, and the ceiling
+    // that distinguishes the two would never be reached. Small bounds are what expose it.
+    const small = { minX: -10, minY: -10, maxX: 10, maxY: 10 };
+    assert.equal(fitCamera(small, viewport, limits).zoom, 1, 'framing everything tops out at 100%');
+    assert.ok(focusCamera(small, viewport, limits).zoom > 1, 'framing one is allowed past it');
+    assert.ok(
+      focusCamera(small, viewport, limits).zoom <= limits.maxZoom,
+      'but never past the camera’s own limit',
+    );
+  });
+
+  it('frames a real bubble inside the viewport at whatever scale it takes', () => {
+    // A Bubble is a big circle, so focusing one usually *shrinks* the view rather than
+    // magnifying it. That is correct — the request is to see the whole Bubble — and it is
+    // asserted here so the case above cannot be misread as "focus always zooms in".
+    const bubble = createBubble({ x: 0, y: 0 });
+    const focused = focusCamera(bubbleBounds(bubble), viewport, limits);
+    const bounds = bubbleBounds(bubble);
+
+    assert.ok(focused.zoom >= limits.minZoom && focused.zoom <= limits.maxZoom);
+    const onScreen = (bounds.maxX - bounds.minX) * focused.zoom;
+    assert.ok(onScreen <= viewport.width, `the bubble must fit across, got ${onScreen}px`);
+  });
+
+  it('keeps the focused bubble centred, so the tab lands it under the eye', () => {
+    const bubble = createBubble({ x: -640, y: 480 });
+    const focused = focusCamera(bubbleBounds(bubble), viewport, limits);
+    assert.equal(focused.x, bubble.x);
+    assert.equal(focused.y, bubble.y);
+  });
+
+  it('equates the padding with air, never negating the zoom on a small viewport', () => {
+    // A viewport narrower than twice the padding has no room to frame anything; clamping the
+    // remainder at 1 keeps the division positive rather than flipping the zoom negative.
+    const tiny = { width: 40, height: 40 };
+    const focused = focusCamera(bubbleBounds(createBubble({ x: 0, y: 0 })), tiny, limits);
+    assert.ok(focused.zoom > 0, `zoom must stay positive, got ${focused.zoom}`);
+    assert.ok(focused.zoom >= limits.minZoom && focused.zoom <= limits.maxZoom);
+  });
+
+  it('falls back to a neutral camera when there is nothing to frame', () => {
+    assert.deepEqual(focusCamera(null, viewport, limits), { x: 0, y: 0, zoom: 1 });
+    assert.deepEqual(focusCamera(null, { width: 0, height: 0 }, limits), { x: 0, y: 0, zoom: 1 });
   });
 });
 

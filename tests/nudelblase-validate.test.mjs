@@ -161,6 +161,25 @@ describe('validate: a whole nudelblase', () => {
     assert.match(warningsOf(result)[0].message, /unique/);
   });
 
+  it('accepts the four agent phases and refuses anything outside them', () => {
+    for (const phase of ['idle', 'working', 'error', 'unknown']) {
+      const result = validateNudelblase(nudelblase({ state: { phase } }));
+      assert.equal(result.ok, true, `"${phase}" is a phase the protocol names`);
+    }
+
+    const bad = validateNudelblase(nudelblase({ state: { phase: 'thinking' } }));
+    assert.equal(bad.ok, false);
+    assert.deepEqual(pathsOf(bad), ['state.phase']);
+  });
+
+  it('lets an agent report its own state in a reply, since the holder never writes it', () => {
+    const result = validateReply({ state: { phase: 'working', detail: 'running the parser tests' } });
+    assert.equal(result.ok, true, describeResult(result));
+
+    // A shape the holder could not draw is still refused, even though it may set the key.
+    assert.equal(validateReply({ state: { phase: 'busy' } }).ok, false);
+  });
+
   it('only enforces the protocol config keys, never the view ones', () => {
     // A view may put anything it likes in config; the protocol has no opinion.
     const withViewKeys = nudelblase({
@@ -263,6 +282,19 @@ describe('validate: assets and messages on their own', () => {
     assert.equal(inferAssetKind('http://x/y.png'), 'image');
   });
 
+  it('warns rather than fails on a kind it does not recognise, since the vocabulary is open', () => {
+    // `PROTOCOL.md` §5: a peer must not refuse an asset for an unrecognised `kind`. The
+    // asset is perfectly usable — a view draws its own stand-in — so this is a warning.
+    const issues = validateAsset({ id: 'a', uri: 'http://x/y.pdf', kind: 'hologram' }, 'asset');
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0].severity, 'warning');
+    assert.equal(issues[0].path, 'asset.kind');
+    assert.match(issues[0].message, /unrecognised/);
+
+    // And it must not sink an otherwise fine document.
+    assert.equal(validateNudelblase(nudelblase({ assets: [{ id: 'a1', uri: 'http://x/y.pdf', kind: 'hologram' }] })).ok, true);
+  });
+
   it('warns when a declared kind contradicts the URI', () => {
     const issues = validateAsset({ id: 'a', uri: 'http://x/y.png', kind: 'video' }, 'asset');
     assert.equal(issues.length, 1);
@@ -273,6 +305,46 @@ describe('validate: assets and messages on their own', () => {
   it('refuses an assets list that is not a list', () => {
     assert.equal(validateAssets('nope').ok, false);
     assert.equal(validateAssets([]).ok, true);
+  });
+
+  it('refuses a request that names an unknown kind or state, and a fetch with no uri', () => {
+    const badKind = validateNudelblase(
+      nudelblase({ requests: [{ id: 'r1', kind: 'teleport', state: 'requested' }] }),
+    );
+    assert.equal(badKind.ok, false);
+    assert.deepEqual(pathsOf(badKind), ['requests[0].kind']);
+
+    const badState = validateNudelblase(
+      nudelblase({ requests: [{ id: 'r1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'maybe' }] }),
+    );
+    assert.equal(badState.ok, false);
+    assert.deepEqual(pathsOf(badState), ['requests[0].state']);
+
+    const noUri = validateNudelblase(nudelblase({ requests: [{ id: 'r1', kind: 'fetch', state: 'requested' }] }));
+    assert.equal(noUri.ok, false, 'a fetch with nothing to fetch is not a request');
+    assert.deepEqual(pathsOf(noUri), ['requests[0].uri']);
+  });
+
+  it('accepts a conforming request, and a branch needs no uri', () => {
+    const fetch = validateNudelblase(
+      nudelblase({
+        requests: [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested', why: 'spec' }],
+      }),
+    );
+    assert.equal(fetch.ok, true, describeResult(fetch));
+
+    const branch = validateNudelblase(
+      nudelblase({ requests: [{ id: 'r2', kind: 'branch', state: 'requested' }] }),
+    );
+    assert.equal(branch.ok, true, describeResult(branch));
+  });
+
+  it('requires a request to name itself, since the id is what it merges on', () => {
+    const result = validateNudelblase(
+      nudelblase({ requests: [{ kind: 'fetch', uri: 'https://x/a.pdf', state: 'requested' }] }),
+    );
+    assert.equal(result.ok, false);
+    assert.deepEqual(pathsOf(result), ['requests[0].id']);
   });
 
   it('validates a lone message, for an agent checking its own note', () => {

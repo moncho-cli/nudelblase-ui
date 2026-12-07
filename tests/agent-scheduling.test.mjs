@@ -42,6 +42,16 @@ describe('poll scheduling', () => {
     assert.equal(isDue(overdue, T0, true), true, 'long overdue');
   });
 
+  it('clamps a lower interval to the protocol floor instead of honouring it', () => {
+    // `PROTOCOL.md` §12 puts the obligation on the holder: a `pollMs` below 250 is clamped
+    // up, never honoured, so a hand-edited document cannot make the board flood an agent.
+    const tooSoon = agentBubble({ pollMs: 10, lastPingAgo: 30 });
+    assert.equal(isDue(tooSoon, T0, true), false, '30ms must not satisfy a 10ms interval');
+
+    const atFloor = agentBubble({ pollMs: 10, lastPingAgo: 250 });
+    assert.equal(isDue(atFloor, T0, true), true, '250ms is the interval actually applied');
+  });
+
   it('is due at once when the user has just said something new', () => {
     // A reply must not wait out an interval the user already spent typing, so a Bubble
     // whose newest word is the user's is asked on the next heartbeat rather than the next

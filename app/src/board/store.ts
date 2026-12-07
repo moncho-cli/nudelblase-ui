@@ -353,3 +353,31 @@ export function visibleLooseAssets(board: Board, view: Bounds): LooseAsset[] {
     ),
   );
 }
+
+/** One entry in the bottom bar's tab strip: enough to label a tab and frame its Bubble. */
+export interface BubbleTab {
+  id: string;
+  label: string;
+  /** The Bubble's accent, so a tab is recognisable by the same colour as the thing it names. */
+  color: string;
+}
+
+/**
+ * Every Bubble as a tab, in board order.
+ *
+ * Board order rather than alphabetical or recency: the strip is a second view of the
+ * document, so two tabs swap places only when the document itself reorders — which keeps a
+ * tab's position a fact about the board rather than about the last thing that happened.
+ *
+ * No culling here, deliberately. Every other list the board derives is filtered to what the
+ * viewport can see, because mounting a Bubble costs a DOM subtree; a tab costs a button,
+ * and a tab strip that hid the Bubbles you were *not* looking at would be useless for the
+ * one job it has — navigating to them.
+ */
+export function bubbleTabs(board: Board): BubbleTab[] {
+  return board.objects.map((bubble) => ({
+    id: bubble.id,
+    label: bubble.label,
+    color: bubble.color,
+  }));
+}

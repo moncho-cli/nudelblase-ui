@@ -22,3 +22,9 @@ tests:
   - tests/agent-skill.test.mjs#stays idempotent: merging the same patch twice changes nothing
   - tests/agent-skill.test.mjs#serves every URI it names, which is the one asset rule
   - tests/agent-skill.test.mjs#round-trips over HTTP, not just through the handler
+  - tests/agent-service.test.mjs#starts a real server from the code block, with no build step and no dependency
+  - tests/agent-service.test.mjs#answers an exchange: a patch for a user line, and it validates
+  - tests/agent-service.test.mjs#says nothing once the newest word is its own, so polling is safe
+  - tests/agent-service.test.mjs#serves every URI it names, on the same port
+  - tests/agent-service.test.mjs#keeps two sessions apart on one port
+  - tests/agent-service.test.mjs#routes on the header before the body, falling back to the body when there is none

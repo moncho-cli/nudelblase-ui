@@ -1,0 +1,9 @@
+capability: environment
+domain: api
+summary: The board's own .env, separate from the agent's .env.moncho, documented by an example a test holds to the code.
+code:
+  - api/env.js#loadEnvFile
+tests:
+  - tests/env-file.test.mjs#documents every variable the api reads, and invents none
+  - tests/env-file.test.mjs#loads the board env file when it exists, and never overrides the real environment
+  - tests/env-file.test.mjs#keeps the real env file out of git, so a token cannot be committed

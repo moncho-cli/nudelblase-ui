@@ -1,0 +1,39 @@
+capability: agent-credential
+domain: agent
+summary: A per-Bubble agent token, stored on the server and spent on the agent hop — never carried in the board document.
+code:
+  - api/agent-tokens.js#isAgentId
+  - api/agent-tokens.js#getToken
+  - api/agent-tokens.js#setToken
+  - api/agent-tokens.js#listTokenIds
+  - api/agent-tokens.js#envAgentToken
+  - api/server.js#agentUrlDefault
+  - api/server.js#credentialSafeFor
+  - api/server.js#hostGateway
+  - api/server.js#insecureAgentAuthAllowed
+  - api/server.js#envYes
+  - api/server.js#resolveAgentTarget
+  - api/server.js#isLoopbackHost
+  - api/server.js#handleAgentTokens
+  - api/server.js#handleAgent
+  - app/src/board/agentTokenStore.ts#isAgentTokenId
+  - app/src/board/agentTokenStore.ts#saveAgentToken
+  - app/src/board/agentTokenStore.ts#clearAgentToken
+  - app/src/board/agentTokenStore.ts#loadAgentTokenIds
+  - app/src/board/BubbleToolbar.tsx#BubbleToolbar
+tests:
+  - tests/agent-credential.test.mjs#lets the dev hatch excuse an insecure hop, while still refusing by default
+  - tests/agent-credential.test.mjs#stores a token and removes it when the value is blank
+  - tests/agent-credential.test.mjs#lists the ids that have a token, and never a token value
+  - tests/agent-credential.test.mjs#refuses an id that is not safe to use as a filename
+  - tests/agent-credential.test.mjs#agrees with the view on which ids are usable
+  - tests/agent-credential.test.mjs#allows a credential to a loopback agent, and over https
+  - tests/agent-credential.test.mjs#refuses a credential over plaintext to a host on the network
+  - tests/agent-credential.test.mjs#attaches the bearer token to the agent hop, from the store not the body
+  - tests/agent-credential.test.mjs#serves the credential routes, and answers with ids rather than values
+  - tests/agent-credential.test.mjs#refuses to send a stored token over an insecure hop, naming the reason
+  - tests/agent-credential.test.mjs#reads the agent URL default from the environment, trimmed, or empty when unset
+  - tests/agent-credential.test.mjs#reads the board-wide token from the environment, trimmed, or empty when unset
+  - tests/agent-credential.test.mjs#publishes the default URL and only whether a token is set, never its value
+  - tests/agent-credential.test.mjs#spends the environment token when a Bubble has none of its own
+  - tests/agent-credential.test.mjs#refuses the environment token over an insecure hop just as it refuses a stored one

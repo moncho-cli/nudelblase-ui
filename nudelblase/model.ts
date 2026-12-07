@@ -65,8 +65,14 @@ export const CANVAS_COLOR_PRESETS = ['1', '2', '3', '4', '5', '6'] as const;
 /** What an asset is, as far as any view cares. */
 export type AssetKind = 'image' | 'video' | 'audio' | 'iframe' | 'text' | 'file' | 'unknown';
 
-/** Who put an asset there — a human drop or an agent pushing a URI. */
-export type AssetSource = 'user' | 'agent';
+/**
+ * Who put an asset there — the **holder** that owns the node, or an **agent** pushing a URI.
+ *
+ * `PROTOCOL.md` §5 names exactly these two, because they are the only two peers that can
+ * create an asset: whoever creates one is responsible for serving it. `holder` replaced the
+ * earlier `user`, which named the human rather than the peer.
+ */
+export type AssetSource = 'holder' | 'agent';
 
 /**
  * How large an asset is drawn, in multiples of the view's base tile.
@@ -86,13 +92,54 @@ export type AssetScale = 1 | 2 | 4;
 
 /** The scales a view may show, smallest first, so a control can step through them. */
 export const ASSET_SCALES: ReadonlyArray<AssetScale> = [1, 2, 4];
-
 /** The scale as the number it is, falling back to `1` for anything unrecognised. */
 export function normalizeAssetScale(value: unknown): AssetScale {
   const scale = Number(value);
   return scale === 2 || scale === 4 ? scale : 1;
 }
 
+/**
+ * An asset's presentation, as `PROTOCOL.md` §5 nests it under `view`.
+ *
+ * Presentation only, and a view MAY ignore it (§1.2): a different view may place the asset
+ * wherever its own layout says. It is typed here rather than left implicit because the
+ * protocol now names the object, so a producer can write the shape the document describes.
+ */
+export interface AssetView {
+  /** Degrees clockwise from east; the angle of the ray from the centre. */
+  angle: number;
+  /** Pixels from the centre at zoom 1. */
+  distance: number;
+  /** Intrinsic size hint in px; 0 means "unknown, let the view decide". */
+  width: number;
+  height: number;
+}
+
+/**
+ * An asset's presentation, read from wherever the document keeps it.
+ *
+ * §5 nests it under `view`; this board stores the same four numbers flat, because they are
+ * what its own layout reads on every frame and a nested lookup buys nothing there. The two
+ * spellings are therefore both live, and `view` wins when both are present: a document that
+ * carries the protocol's shape is saying it deliberately.
+ *
+ * `fallback` is the asset being updated, when there is one. A reply is a patch, so a candidate
+ * that says nothing about the angle must inherit the one already there rather than reset it —
+ * which is why this takes the whole pair rather than one side of it.
+ */
+export function assetViewOf(
+  asset: Partial<Asset> & { view?: Partial<AssetView> },
+  fallback?: Partial<Asset> & { view?: Partial<AssetView> },
+): AssetView {
+  const view = asset.view ?? {};
+  const prior = fallback?.view ?? {};
+  return {
+    angle: Number(view.angle ?? asset.angle ?? prior.angle ?? fallback?.angle ?? 0),
+    distance: Number(view.distance ?? asset.distance ?? prior.distance ?? fallback?.distance ?? 0),
+    width: Number(view.width ?? asset.width ?? prior.width ?? fallback?.width ?? 0),
+    height: Number(view.height ?? asset.height ?? prior.height ?? fallback?.height ?? 0),
+  };
+}
 /** An agent is not a model; it is whatever answers on the other end of the channel. */
 export type MessageRole = 'user' | 'agent' | 'system';
 
@@ -126,6 +173,8 @@ export interface Asset {
   mediaType?: string;
   /** Byte length, when the producer knows it. */
   bytes?: number;
+  /** SHA-256 of the bytes, when the producer knows it (§5: optional integrity). */
+  sha256?: string;
   /**
    * How large to draw it, as a multiple of the view's base tile. Absent means `1`.
    *
@@ -184,6 +233,71 @@ export interface ViewConfig {
 /** A nudelblase's config: the protocol's keys, plus whatever the view adds. */
 export type NudelblaseConfig = ProtocolConfig & Partial<ViewConfig>;
 
+/**
+ * The agent's own account of what it is doing, from `PROTOCOL.md` §2.
+ *
+ * `unknown` means the agent has not reported a phase yet, which is why it is a phase rather
+ * than the absence of `state`: a holder can tell "no report" from "reported unknown".
+ */
+export type AgentPhase = 'idle' | 'working' | 'error' | 'unknown';
+
+/**
+ * `state` — the agent-owned member of a nudelblase.
+ *
+ * **The holder MUST NOT write this.** It is the agent's report about itself, and a holder
+ * that filled it in would hand the agent the holder's opinion of it on the next poll —
+ * "agent said idle" and "we could not reach the agent" are different facts, and only the
+ * first belongs in the document. A holder reads it and renders it, and that is all.
+ */
+export interface NudelblaseState {
+  /** REQUIRED whenever `state` is present. */
+  phase: AgentPhase;
+  /** When the current phase began, ISO 8601. Informational, like a message's `createdAt`. */
+  since?: string;
+  /** Prose a person can read — what the agent is doing, or why it failed. */
+  detail?: string;
+}
+
+/**
+ * What an agent is asking the holder to do, from `PROTOCOL.md` §6.
+ *
+ * `fetch` retrieves the bytes at `uri`; `branch` creates a child nudelblase. The vocabulary
+ * is closed because the holder has to know which action to take.
+ */
+export type RequestKind = 'fetch' | 'branch';
+
+/**
+ * Where a request is in its life. The agent issues `requested`; the holder moves it on, and
+ * the agent sees the outcome on the next poll.
+ *
+ * `refused` and `unreachable` are the holder saying it could not do it — and it MUST say so
+ * rather than drop the request, because a silently dropped request leaves the agent waiting
+ * for something that will never arrive.
+ */
+export type RequestState = 'requested' | 'fulfilled' | 'refused' | 'unreachable';
+
+/**
+ * `requests` — the reply's other half, and the holder's work list (§6).
+ *
+ * This is the piggyback: the holder polls, the reply says "send me the content at such a URI",
+ * the holder fulfils it, and the next poll carries the result back. No second channel and no
+ * callback address are needed, because the reply the holder already sends is the channel.
+ */
+export interface NudelblaseRequest {
+  /** REQUIRED. Unique within the nudelblase, so a re-issued request merges onto the first. */
+  id: string;
+  /** REQUIRED. What the holder is being asked to do. */
+  kind: RequestKind;
+  /** REQUIRED. Where the request is in its life. */
+  state: RequestState;
+  /** Prose a person can read — why the agent wants this. */
+  why?: string;
+  /** REQUIRED for `kind: 'fetch'`. What the holder retrieves and hands back. */
+  uri?: string;
+  /** OPTIONAL. Why a request was refused or unreachable. */
+  detail?: string;
+}
+
 /** A nudelblase: the protocol object. */
 export interface Nudelblase {
   id: string;
@@ -204,6 +318,16 @@ export interface Nudelblase {
   conversation: Conversation;
   assets: Asset[];
   config: NudelblaseConfig;
+  /**
+   * The agent's report about itself. Absent until an agent has said anything — the holder
+   * only ever merges it from a reply (`nudelblase/exchange.ts#mergeReply`), never writes it.
+   */
+  state?: NudelblaseState;
+  /**
+   * What the agent needs the holder to do. Absent until an agent asks for something — the
+   * holder merges it from a reply and moves a request's `state` on as it fulfils it.
+   */
+  requests?: NudelblaseRequest[];
 }
 
 /** The keys of `config` that belong to the protocol, in one place to check against. */
@@ -227,6 +351,16 @@ export const DEFAULT_PROTOCOL_CONFIG: ProtocolConfig = {
   pollMs: 3000,
   autoPoll: true,
 };
+
+/**
+ * The lowest `pollMs` any peer may act on, from `PROTOCOL.md` §12.
+ *
+ * The protocol floors it because a holder that honours a smaller value floods the agent:
+ * four requests a second is already abusive, and nothing about the protocol needs to be
+ * asked faster. A holder MUST clamp a lower value up to this rather than honour it — the
+ * obligation is the holder's, which is why the constant lives where both peers read it.
+ */
+export const POLL_FLOOR_MS = 250;
 
 /**
  * The `application/*` types whose bytes are text a person reads.

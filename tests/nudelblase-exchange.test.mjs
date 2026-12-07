@@ -15,8 +15,10 @@ import {
   mergeAssets,
   mergeMessages,
   mergeReply,
+  mergeRequests,
   replyAsset,
   replyMessage,
+  replyRequest,
 } from '../nudelblase/exchange.ts';
 import { PROTOCOL_VERSION_STRING } from '../nudelblase/protocol.ts';
 
@@ -138,11 +140,11 @@ describe('exchange: assets', () => {
     assert.deepEqual(merged.map((a) => a.uri), ['one.png', 'two.png']);
   });
 
-  it('never lets a reply relabel a users own asset as its own', () => {
-    const base = mergeAssets([], [{ id: 'a1', uri: 'mine.png', source: 'user' }]);
+  it('never lets a reply relabel the holder own asset as its own', () => {
+    const base = mergeAssets([], [{ id: 'a1', uri: 'mine.png', source: 'holder' }]);
     const merged = mergeAssets(base, [{ id: 'a1', note: 'annotated' }]);
 
-    assert.equal(merged[0].source, 'user');
+    assert.equal(merged[0].source, 'holder');
   });
 });
 
@@ -247,6 +249,23 @@ describe('exchange: merging a reply', () => {
       assert.equal(merged.assets[0].source, 'agent');
     });
 
+    it('replaces the agent state wholesale, so a phase can move without a stale detail', () => {
+      const base = mergeReply(nudelblase(), {
+        state: { phase: 'working', since: '2026-01-01T00:00:00.000Z', detail: 'running the parser tests' },
+      });
+      assert.equal(base.state.phase, 'working');
+
+      // A key-by-key merge would leave the old `detail` sitting beside the new `idle`.
+      const moved = mergeReply(base, { state: { phase: 'idle', since: '2026-01-01T00:01:00.000Z' } });
+      assert.deepEqual(moved.state, { phase: 'idle', since: '2026-01-01T00:01:00.000Z' });
+    });
+
+    it('leaves a held state alone when the reply says nothing about it', () => {
+      const base = mergeReply(nudelblase(), { state: { phase: 'working' } });
+      const merged = mergeReply(base, { conversation: { messages: [{ text: 'still here' }] } });
+      assert.equal(merged.state.phase, 'working', 'an agent that does not report keeps its last phase');
+    });
+
     it('ignores a duplicate id in a reply instead of collapsing the holder list', () => {
       // Both entries name `a1`. The second updates the first in place; the holder
       // must still end with one asset, not two or zero.
@@ -258,8 +277,73 @@ describe('exchange: merging a reply', () => {
         ],
       });
 
-      assert.equal(merged.assets.length, 1);
-      assert.equal(merged.assets[0].uri, 'third.png', 'the last write wins');
-    });
+    assert.equal(merged.assets.length, 1);
+    assert.equal(merged.assets[0].uri, 'third.png', 'the last write wins');
   });
+});
+
+describe('exchange: requests', () => {
+  it('appends a request the holder has not seen', () => {
+    const merged = mergeRequests([], [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested' }]);
+
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].kind, 'fetch');
+    assert.equal(merged[0].state, 'requested');
+  });
+
+  it('is idempotent: a re-issued request is the same request, not a twin', () => {
+    // The agent has no memory of asking, so it asks again on every poll. The id is
+    // what makes the second ask an update to the first rather than a second request.
+    const once = mergeRequests([], [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf' }]);
+    const twice = mergeRequests(once, [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf' }]);
+
+    assert.equal(twice.length, 1);
+    assert.deepEqual(twice, once);
+  });
+
+  it('keeps the outcome the holder recorded when the agent re-issues the request', () => {
+    // This is the piggyback closing: the holder fulfils the fetch and marks the request
+    // fulfilled; the agent sees the outcome on the next poll because its own re-issue
+    // does not reset the state it already has.
+    const fulfilled = mergeRequests(
+      [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'fulfilled' }],
+      [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested' }],
+    );
+
+    assert.equal(fulfilled.length, 1);
+    assert.equal(fulfilled[0].state, 'requested', 'the reply is the newer word on its own request');
+  });
+
+  it('never lets a reply manufacture a request out of an idless entry', () => {
+    const merged = mergeRequests([], [{ kind: 'fetch', uri: 'https://x/spec.pdf' }]);
+    assert.deepEqual(merged, [], 'an unkeyable request cannot be merged, so it is dropped');
+  });
+
+  it('drops a scalar requests field rather than reading characters as requests', () => {
+    assert.deepEqual(mergeRequests([], 'nope'), []);
+  });
+
+  it('builds a request an agent can hand back', () => {
+    const request = replyRequest('fetch', { uri: 'https://x/spec.pdf', why: 'the parser spec' });
+
+    assert.equal(request.kind, 'fetch');
+    assert.equal(request.state, 'requested');
+    assert.equal(request.uri, 'https://x/spec.pdf');
+    assert.ok(request.id, 'a request needs an id to merge onto');
+  });
+
+  it('merges a reply carrying requests into the nudelblase', () => {
+    const base = mergeReply(nudelblase(), {
+      requests: [{ id: 'r1', kind: 'branch', state: 'requested', why: 'outgrew one bubble' }],
+    });
+
+    assert.equal(base.requests.length, 1);
+    assert.equal(base.requests[0].kind, 'branch');
+  });
+
+  it('leaves no requests key at all when nobody has asked for anything', () => {
+    const merged = mergeReply(nudelblase(), { conversation: { messages: [{ text: 'hello' }] } });
+    assert.equal('requests' in merged, false, 'absent, not an empty array');
+  });
+});
 });

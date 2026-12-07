@@ -21,6 +21,12 @@
  * *stopped* as well as honoured (`app/src/Board.tsx`) — the board takes it as navigation,
  * and nothing under the pointer ever hears about it.
  *
+ * "On the empty surface" is meant literally and is load-bearing. The surface is an ancestor
+ * of everything drawn on it, so a rule that asked "is there a surface above this target?"
+ * would answer yes for a Bubble, an asset and a remove button alike — and a left press on a
+ * button would clear the selection that the button was about to act on. The test below is
+ * written to fail on that mistake: its stand-in answers both questions, and the two disagree.
+ *
  * The asymmetry is the whole point. Left-drag is how the user grabs a Bubble or one of
  * its assets, so a left press *on* something must reach that thing's handler and must not
  * also drag the board out from under it. The middle button carries no such meaning
@@ -39,17 +45,28 @@
 export const BOARD_SURFACE_ATTRIBUTE = 'data-board-surface';
 
 /**
- * Whether `target` is the board's own surface, rather than something drawn on it.
+ * Whether `target` **is** the board's own surface, rather than something drawn on it.
  *
- * Read from the DOM rather than by comparing against an element, because the answer has
- * to survive a re-render: a captured element reference would be the surface of a tree
- * that no longer exists, and the comparison the trigger depends on would silently start
- * saying "no".
+ * `matches`, not `closest`, and the difference is the whole rule. Every Bubble, asset and
+ * panel is a *descendant* of the surface, so `closest` answers "yes, there is a surface
+ * above me" for all of them — making every press on the board look like a press on bare
+ * plane. That is not a hypothetical: with `closest` here, a left press on a remove button
+ * counted as a press on nothing, the board cleared its selection first, and the button's
+ * own click never landed because the panel had already unmounted.
+ *
+ * Read from the DOM rather than by comparing against an element, because the answer has to
+ * survive a re-render: a captured element reference would be the surface of a tree that no
+ * longer exists, and the comparison the trigger depends on would silently start saying "no".
+ *
+ * Only the surface element carries the attribute, so "the target itself carries it" and
+ * "the press landed on bare plane" are the same statement. Presses that land on the layer
+ * rather than on a Bubble cannot reach here anyway: the layer is a zero-sized box whose
+ * children are absolutely positioned, so it has no area of its own to hit.
  */
 function isSurface(target: EventTarget | null): boolean {
   const element = target as Element | null;
-  if (typeof element?.closest !== 'function') return false;
-  return element.closest(`[${BOARD_SURFACE_ATTRIBUTE}]`) !== null;
+  if (typeof element?.matches !== 'function') return false;
+  return element.matches(`[${BOARD_SURFACE_ATTRIBUTE}]`);
 }
 
 export interface PanStart {

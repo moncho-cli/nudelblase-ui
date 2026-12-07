@@ -38,8 +38,22 @@
   font-weight: 600;
 }
 
+/* Always in the layout, whether or not an agent is working.
+   Mounting the chip on demand changed the stats' width, and the tab strip beside it is the
+   element that yields — so every poll re-flowed the whole row of tabs, which is what read as
+   a flicker. Reserving the width costs a little empty bar and buys a still one. */
 .hud__working {
+  display: inline-block;
+  /* Sized for the longest realistic reading ("· 88 agents working"), so a growing count
+     never widens the stats and so never moves the tabs. */
+  min-width: 20ch;
+  white-space: nowrap;
   color: var(--board-warn);
+}
+
+/* Hidden rather than removed: `visibility` keeps the box, and its width, in the layout. */
+.hud__working[data-active='false'] {
+  visibility: hidden;
 }
 
 .hud__controls {
@@ -61,9 +75,96 @@
   color: var(--board-ink);
 }
 
+/* The tab strip: the document's order, made clickable.
+   It sits right of `fit` and takes the slack the status chip would otherwise have, so the
+   row of tabs is what grows on a wide bar. It scrolls rather than wrapping: the bar is one
+   line tall, and a hundred Bubbles must not make it a hundred lines tall. */
+.hud__tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  pointer-events: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* A thin, dark scrollbar rather than the default: this strip is mostly short, and a
+     bright OS scrollbar across the bottom of the board would be the loudest thing on it. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--board-edge) transparent;
+  /* Reserve the scrollbar's track whether or not it is showing. Without this the strip's
+     own height changes the moment it overflows, which nudges the whole bar as the tabs grow. */
+  scrollbar-gutter: stable;
+  /* The strip is dragged to scroll, so it must not start a text selection as it goes. */
+  user-select: none;
+}
+
+.hud__tab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  /* Fixed width, so the row stays scannable and a long name is cut rather than widening
+     its own tab out of line with the others. The full name is the button's `title`. */
+  width: 108px;
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--board-edge);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--board-dim);
+  text-align: left;
+}
+
+.hud__tab:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--board-ink);
+}
+
+/* The current tab is tinted with its own Bubble's accent, so the strip reads as *which*
+   Bubble rather than only *that there is one* — the same colour the Bubble wears. */
+.hud__tab.is-current {
+  border-color: var(--tab-tint);
+  background: color-mix(in srgb, var(--tab-tint) 24%, transparent);
+  color: var(--board-ink);
+}
+
+.hud__tab-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--tab-tint);
+}
+
+.hud__tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .hud__status {
   margin-left: auto;
   pointer-events: auto;
+  /* The same reason as `.hud__working`: this chip's text changes length on its own
+     (`saved` ↔ `saving…` on every autosave), and a box that resizes takes the tab strip
+     with it. The width is reserved for the two steady readings; the error button is allowed
+     to exceed it, because an error state is worth interrupting the layout for. */
+  min-width: 15ch;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hud__insecure {
+  pointer-events: auto;
+  padding: 3px 8px;
+  border-radius: 7px;
+  /* Deliberately the error colour and not a neutral chip: this is not information, it is a
+     guarantee that is currently off, and it should read as one for as long as it is on. */
+  border: 1px solid var(--board-bad);
+  background: color-mix(in srgb, var(--board-bad) 14%, transparent);
+  color: var(--board-bad);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .hud__status[data-status='ready'] {

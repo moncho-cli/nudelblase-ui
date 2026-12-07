@@ -10,7 +10,7 @@
  *   node examples/agent.js            # listens on :9001
  *   node examples/agent.js 8123       # or a port of your choosing
  *
- * Then set a Bubble's agent url to http://localhost:9001/ and say something.
+ * Then set a Bubble's `config.agentUri` to http://localhost:9001/ and say something.
  *
  * What it does, deliberately slowly: on the first ping it answers "working on
  * it", and on a later ping it answers "added such and such" together with an
@@ -49,7 +49,7 @@ function answerFor(bubble) {
     conversation: { messages: [message('added such and such')] },
     assets: [
       {
-        url: `http://localhost:${PORT}/chart.svg`,
+        uri: `http://localhost:${PORT}/chart.svg`,
         label: 'chart.svg',
         source: 'agent',
         note: 'rendered from your last message',
@@ -77,10 +77,14 @@ const server = createServer(async (req, res) => {
 
   let bubble;
   try {
-    bubble = JSON.parse(Buffer.concat(chunks).toString('utf8')).bubble;
+    // §3.1: the body is the whole nudelblase, and direct transport sends exactly that. The
+    // board's own proxy wraps it as `{ agentUrl, bubble }` because the server has to be told
+    // where to forward, so both shapes arrive here and this agent answers either.
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    bubble = body?.bubble ?? body;
   } catch {
     res.writeHead(400, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'expected { bubble }' }));
+    res.end(JSON.stringify({ error: 'expected a nudelblase' }));
     return;
   }
 

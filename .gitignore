@@ -1,12 +1,18 @@
 node_modules/
 dist/
 data/
-agent/
+# The scratch directory at the root only. Unanchored, `agent/` also matched
+# `docs/agent/` — the agent-domain docs realm — which silently untracked it.
+/agent/
 *.log
 .DS_Store
 
 # moncho-cli's own project credentials: live API keys, never committed.
 .env.moncho
+
+# The board's own environment, which may hold BLACKBOARD_AGENT_TOKEN. `cp .env.example .env`
+# puts it here; the example beside it is committed on purpose, this file never is.
+.env
 .moncho/
 .moncho.clipboard.*
 

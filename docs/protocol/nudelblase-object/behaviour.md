@@ -28,6 +28,27 @@ Three consequences worth stating, because each is a case that was wrong before:
 `application/json`, XML and YAML count as text: they are documents a person reads, not
 opaque blobs. `application/octet-stream` does not — rendering it as text would be mojibake.
 
+## Where an asset's presentation lives
+
+`PROTOCOL.md` §5 nests `angle`, `distance`, `width` and `height` under a `view` object, and
+`nudelblase/model.ts#AssetView` is that object. This board stores the same four numbers
+**flat** on the asset, because they are what its own layout reads on every frame and a
+nested lookup buys nothing there.
+
+Both spellings are therefore live, and that is a deliberate read rather than a tolerated
+one: `nudelblase/model.ts#assetViewOf` accepts either, and `view` wins when both are
+present — a document carrying the protocol's shape is saying so on purpose. The flat form
+is the legacy spelling, kept for the documents this board already wrote.
+
+The two entry points that build an asset both go through it: `app/src/board/factory.ts#normalizeAsset`
+for what comes off disk, and `nudelblase/exchange.ts#normalizeAssetReply` for what an agent
+answers with. The reply case takes the asset it is patching as a fallback, because a reply is
+a patch: an update that says nothing about the angle must inherit the one already there
+rather than reset it to zero.
+
+`sha256` travels beside `bytes` as §5's optional integrity field, carried and never checked
+here — this board draws assets, it does not police their bytes.
+
 ## How large an asset is drawn
 
 `nudelblase/model.ts#AssetScale` is `1 | 2 | 4` and travels as `Asset.scale`, absent
@@ -63,6 +84,22 @@ and a second implementation should be writable without reading a line of it.
 in plain JavaScript, with no build step and no knowledge of React, of a camera, or of how
 any board draws anything. A protocol that can only be consumed by its own implementation is
 not a protocol.
+
+## `state` is the agent's, and the holder never writes it
+
+`nudelblase/model.ts#NudelblaseState` is the one member of a nudelblase the **agent** owns:
+`phase` is one of `idle`, `working`, `error`, `unknown`
+(`nudelblase/model.ts#AgentPhase`), with an informational `since` and `detail`.
+
+The rule is not tidiness. The holder hands the whole object to the agent on every poll
+(`PROTOCOL.md` §3), so anything the holder wrote into `state` would come back as the agent's
+own words. "The agent said it is idle" and "we could not reach the agent" are different
+facts, and only the first belongs in the document — a holder that recorded its own
+reachability would be telling the agent the holder's opinion of it.
+
+So the board reads `state` and nothing else: `app/src/board/factory.ts#normalizeState` makes
+a present block safe to draw without inventing one, and a missing report stays missing rather
+than becoming a board-supplied `idle`.
 
 ## `config` is split, and the split is enforced
 

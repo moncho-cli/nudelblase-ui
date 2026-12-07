@@ -36,7 +36,7 @@ import { type Nudelblase, type NudelblaseConfig, type ProtocolVersion } from './
  * Kept as a literal string as well as a parsed form so a nudelblase can be stamped
  * from it without formatting, and so the release process has one place to change.
  */
-export const PROTOCOL_VERSION_STRING = '1.1.1';
+export const PROTOCOL_VERSION_STRING = '1.2.0';
 
 /** Parse a semver string into its parts. Returns null when it is not a version. */
 export function parseVersion(text: string): ProtocolVersion | null {
@@ -121,6 +121,24 @@ export const CHANNELS: ReadonlyArray<ChannelDescription> = [
     ],
   },
 ];
+
+/**
+ * The header carrying the nudelblase's id on every exchange request.
+ *
+ * The `id` is already inside the body, so this is not new information — it is the same
+ * fact in the place a server can route on **without parsing anything**. That is the whole
+ * point: an agent serving many nudelblases on one port must decide which session a request
+ * belongs to before it reads the body, and a header is what lets it. A JSON body is not
+ * available until it has been read and parsed, which makes it useless as a routing key.
+ *
+ * One name, defined here, because the holder sends it and the recipient reads it: a
+ * receiver guessing at a spelling would silently route every session to one bucket.
+ *
+ * **Optional, and additive.** A peer that does not send it is still speaking the protocol —
+ * the body carries the `id` — and a recipient must fall back to reading the body rather
+ * than refusing the request. That is why this is a minor bump and not a major one.
+ */
+export const SESSION_HEADER = 'x-nudelblase-id';
 
 /** Where an agent may be reached, or null when the config carries no usable URI. */
 export function agentEndpoint(config: Pick<NudelblaseConfig, 'agentUri'>): URL | null {

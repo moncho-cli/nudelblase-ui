@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { normalizeBoard } from './factory.ts';
+import { loadAgentTokens } from './agentTokenStore.ts';
 import { acceptableVersion } from '../../../nudelblase/protocol.ts';
 import { lodFor, type Board } from './model.ts';
 import { boardReducer, type BoardAction, type BoardState } from './store.ts';
@@ -19,6 +20,56 @@ export interface BoardController {
   error: string | null;
   /** True while an autosave is in flight, for the status chip. */
   saving: boolean;
+  /**
+   * Whether this server serves the scripted mock paths (`api/server.js#mocksEnabled`).
+   *
+   * The server owns the switch, so the view reads it rather than re-deriving it: a view
+   * that guessed could assign a new Bubble a mock path the server refuses to serve, and
+   * the Bubble would sit answering nothing. Until the answer arrives it is `false`, which
+   * is the safe direction — it means "do not reach for a mock" rather than the reverse.
+   */
+  mocks: boolean;
+  /**
+   * The agent a new Bubble should point at, from `BLACKBOARD_AGENT_URL`, or `''`.
+   *
+   * Read from the same config answer as `mocks`, because the same rule applies: the server
+   * owns what a new Bubble is born as, and a view that guessed could point one at an agent
+   * that is not there. `''` means "no default", which is what makes a Bubble blank rather
+   * than pointed at something nobody configured.
+   */
+  agentUrl: string;
+  /**
+   * Whether an agent token is set once for the whole board (`BLACKBOARD_AGENT_TOKEN`).
+   *
+   * A boolean and never the value, for the same reason the card can only ever say *set*
+   * (`api/agent-tokens.js#envAgentToken`). It lets the card say the environment covers this
+   * Bubble, rather than looking like a Bubble with no credential at all.
+   */
+  agentToken: boolean;
+  /**
+   * Whether this server sends agent tokens over plaintext http to non-loopback hosts.
+   *
+   * A dev-only escape hatch from `PROTOCOL.md` §12 (`api/server.js#insecureAgentAuthAllowed`),
+   * read here so the board can warn while it is on. It is a warning and not a refusal: the
+   * server has already decided, and a view that silently dropped the token would be a second,
+   * invisible rule rather than the one honest note that says the guarantee is currently off.
+   */
+  insecureAgentAuth: boolean;
+  /**
+   * Who makes the agent request: the page (direct, the default) or the server (proxy).
+   *
+   * The server owns the choice (`api/server.js#agentTransport`) because it decides whether the
+   * page is served the token values it needs to send the header. The view only acts on it.
+   */
+  transport: 'direct' | 'proxy';
+  /**
+   * The token values the page may use, by Bubble id, plus the board-wide one under `env`.
+   *
+   * Empty in proxy mode, where the server spends the credential and the page is never told it
+   * (`app/src/board/agentTokenStore.ts#loadAgentTokens`). In direct mode the page must send the
+   * header, so it must hold the value — the deliberate cost of that transport.
+   */
+  agentTokens: Record<string, string>;
   reload: () => void;
 }
 
@@ -37,12 +88,50 @@ export function useBoard(): BoardController {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mocks, setMocks] = useState(false);
+  const [agentUrl, setAgentUrl] = useState('');
+  const [agentToken, setAgentToken] = useState(false);
+  const [insecureAgentAuth, setInsecureAgentAuth] = useState(false);
+  const [transport, setTransport] = useState<'direct' | 'proxy'>('direct');
+  const [agentTokens, setAgentTokens] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
 
   const boardRef = useRef<Board>(state.board);
   boardRef.current = state.board;
 
   const loadedRef = useRef(false);
+
+  // What the server says a new Bubble should be born as: whether the demo is served, which
+  // agent URL to point at, and whether a board-wide token is set. Read once, beside the board
+  // itself, and deliberately not fatal when it fails: an unreachable config route is not a
+  // broken board, and the safe reading — no mocks, no default agent — is what the defaults
+  // already say, so a Bubble is blank rather than pointed at something nobody configured.
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const response = await fetch('/api/config');
+        if (!response.ok) return;
+        const config = await response.json();
+        if (live) {
+          setMocks(Boolean(config?.mocks));
+          setAgentUrl(typeof config?.agentUrl === 'string' ? config.agentUrl : '');
+          setAgentToken(Boolean(config?.agentToken));
+          setInsecureAgentAuth(Boolean(config?.insecureAgentAuth));
+          setTransport(config?.transport === 'proxy' ? 'proxy' : 'direct');
+          // Direct mode needs the token values in the page to send the header; proxy mode gets
+          // an empty object and the server spends the credential instead.
+          if (config?.transport === 'proxy') setAgentTokens({});
+          else setAgentTokens(await loadAgentTokens());
+        }
+      } catch {
+        // Leave the demo off rather than guess; see the `mocks` field for why that is safe.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [reloadToken]);
 
   const load = useCallback(async () => {
     setStatus('loading');
@@ -117,5 +206,18 @@ export function useBoard(): BoardController {
     [state],
   );
 
-  return { state: derived, dispatch, status, error, saving, reload };
+  return {
+    state: derived,
+    dispatch,
+    status,
+    error,
+    saving,
+    mocks,
+    agentUrl,
+    agentToken,
+    insecureAgentAuth,
+    transport,
+    agentTokens,
+    reload,
+  };
 }

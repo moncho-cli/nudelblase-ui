@@ -27,27 +27,32 @@ import {
 } from '../../../nudelblase/model.ts';
 
 export type {
+  AgentPhase,
   Asset,
   AssetKind,
   AssetLayout,
   AssetScale,
   AssetSource,
+  AssetView,
   Conversation,
   ConversationMessage,
   MessageRole,
   Nudelblase,
   NudelblaseConfig,
+  NudelblaseRequest,
+  NudelblaseState,
   ProtocolConfig,
   ProtocolVersion,
   ViewConfig,
 } from '../../../nudelblase/model.ts';
-
 export {
   ASSET_SCALES,
   DEFAULT_PROTOCOL_CONFIG,
   NUDELBLASE_NODE_TYPE,
+  POLL_FLOOR_MS,
   PROTOCOL_CONFIG_KEYS,
   VIEW_CONFIG_KEYS,
+  assetViewOf,
   clamp,
   inferAssetKind,
   normalizeAssetScale,

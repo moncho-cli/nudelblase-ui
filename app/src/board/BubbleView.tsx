@@ -48,6 +48,8 @@ export interface BubbleHandlers {
   nodeFields: (bubbleId: string, patch: NodeFieldPatch) => void;
   remove: (bubbleId: string) => void;
   send: (bubbleId: string, text: string) => void;
+  /** Told when a Bubble's agent token is saved or cleared, so the board can refresh. */
+  tokenChange: (bubbleId: string, set: boolean) => void;
   asset: AssetHandlers;
 }
 
@@ -63,17 +65,27 @@ interface BubbleViewProps {
      * when the board has no panel to offer, which is what keeps this component testable alone.
      */
     assetPanel?: (asset: Asset, anchor: { x: number; y: number }) => React.ReactNode;
-  handlers: BubbleHandlers;
-}
+      /** Whether this Bubble has an agent token on the server (`api/agent-tokens.js`). */
+      tokenSet?: boolean;
+      /**
+       * Whether the board-wide `BLACKBOARD_AGENT_TOKEN` is set, so a Bubble with no token of
+       * its own still has a credential to spend. A boolean, never the value: the card says
+       * "env" rather than showing a secret it was never given.
+       */
+      tokenFromEnv?: boolean;
+    handlers: BubbleHandlers;
+  }
 
 function BubbleViewImpl({
   bubble,
   lod,
   selected,
   selectedAssetId,
-  assetPanel,
-  handlers,
-}: BubbleViewProps) {
+    assetPanel,
+    tokenSet = false,
+    tokenFromEnv = false,
+    handlers,
+  }: BubbleViewProps) {
   // The geometry owns the size and every icon's place; this component only draws what
   // it is handed, so the ring it renders and the ring the maths reasoned about are the
   // same ring.
@@ -205,12 +217,15 @@ function BubbleViewImpl({
           )}
 
           {selected && (
-            <BubbleToolbar
-              bubble={bubble}
-              onNodeFields={(patch) => handlers.nodeFields(bubble.id, patch)}
-              onConfig={(config) => handlers.config(bubble.id, config)}
-              onRemove={() => handlers.remove(bubble.id)}
-            />
+              <BubbleToolbar
+                bubble={bubble}
+                onNodeFields={(patch) => handlers.nodeFields(bubble.id, patch)}
+                onConfig={(config) => handlers.config(bubble.id, config)}
+                onRemove={() => handlers.remove(bubble.id)}
+                tokenSet={tokenSet}
+                tokenFromEnv={tokenFromEnv}
+                onTokenChange={(set) => handlers.tokenChange(bubble.id, set)}
+              />
           )}
         </div>
 

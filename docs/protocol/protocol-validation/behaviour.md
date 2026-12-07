@@ -32,6 +32,12 @@ Sharing one set of rules between the two would be wrong in both directions:
 - A **warning** means it is usable but suspect — a `blob:` URI no peer can fetch, a duplicated
   id a merge would collapse, a declared `kind` that contradicts the URI.
 
+An unrecognised asset `kind` is a **warning**, never an error. The vocabulary is open
+(`PROTOCOL.md` §5 puts a SHOULD on the producer and forbids the reader from refusing), so a
+peer that cannot place an asset must still accept it: a view that does not know the kind draws
+its own stand-in rather than dropping what it was handed. An error here would make a second
+implementation illegal for naming a kind this one never heard of.
+
 Every issue carries a `path` (`assets[2].uri`, `config.pollMs`) and a `message`, so a caller
 can print something a human can act on and a test can assert on the specific defect rather than
 on "it failed". `assertValid` throws a message naming *every* error, not just the first;

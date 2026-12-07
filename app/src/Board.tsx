@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AssetToolbar } from './board/AssetToolbar.tsx';
+import { BoardHud } from './board/BoardHud.tsx';
 import { LooseAssetView } from './board/LooseAssetView.tsx';
 import { BubbleView, type BubbleHandlers } from './board/BubbleView.tsx';
-import { fitCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from './board/camera.ts';
-import { boardBounds, bubbleAt, screenToBoard, viewportBounds } from './board/geometry.ts';
+import { fitCamera, focusCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from './board/camera.ts';
+import { boardBounds, bubbleAt, bubbleBounds, screenToBoard, viewportBounds } from './board/geometry.ts';
 import { createAsset, newId } from './board/factory.ts';
+import { loadAgentTokenIds } from './board/agentTokenStore.ts';
+import type { CreateBubbleInput } from './board/factory.ts';
 import { mockBubbleInput } from './board/mockPaths.ts';
 import { BOARD_SURFACE_ATTRIBUTE, panStart } from './board/panning.ts';
 import { useAgentPolling } from './board/useAgentPolling.ts';
 import { useBoard } from './board/useBoard.ts';
 import { useElementSize } from './board/useElementSize.ts';
 import { uploadAssetFile } from './board/uploadStore.ts';
-import { visibleBubbles, visibleLooseAssets } from './board/store.ts';
+import { bubbleTabs, visibleBubbles, visibleLooseAssets } from './board/store.ts';
 import type { Asset, AssetScale, Bubble } from './board/model.ts';
 
 /**
@@ -65,6 +68,15 @@ export function Board() {
   viewportRef.current = viewport;
 
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  // Which Bubbles have a token stored on the server, by id. Never the tokens themselves:
+  // the value is write-only across the wire (`app/src/board/agentTokenStore.ts`).
+  const [tokenIds, setTokenIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  // Read once at mount, for the same reason the board loads once: it decorates the card and
+  // a failure must cost a missing "set" badge rather than a board that will not open.
+  useEffect(() => {
+    void loadAgentTokenIds().then(setTokenIds);
+  }, []);
 
   // The same value in a ref, because the stable handlers below read it without being
   // rebuilt on every selection change. A press on an asset has to be told apart from
@@ -95,6 +107,32 @@ export function Board() {
       viewportRef.current,
     );
   }, []);
+
+  /**
+   * The input for a new Bubble, honouring the demo switch and the agent URL default.
+   *
+   * With the demo on, a Bubble is born attached to a scripted path
+   * (`app/src/board/mockPaths.ts#mockBubbleInput`), which is what makes a fresh board show
+   * something thinking and answering within seconds. With it off the Bubble is pointed at
+   * `BLACKBOARD_AGENT_URL` when one is set (`api/server.js#agentUrlDefault`), so a board for
+   * one real agent does not need the same URL pasted into every card; a blank Bubble, to be
+   * pointed by hand, is what is left when no default is set at all. The demo wins when both
+   * are configured, because the demo is the louder statement of intent, and both choices are
+   * the server's, read through the controller, so the view can never pick one the server
+   * would not serve.
+   *
+   * The token is deliberately absent here: it is spent server-side (`api/server.js#handleAgent`)
+   * and never enters a Bubble, so there is no `config` field for it to go into.
+   */
+  const newBubbleInput = useCallback(
+    (point: { x: number; y: number }): CreateBubbleInput => {
+      if (controller.mocks) return mockBubbleInput(point, { origin: window.location.origin });
+      return controller.agentUrl
+        ? { x: point.x, y: point.y, config: { agentUri: controller.agentUrl } }
+        : { x: point.x, y: point.y };
+    },
+    [controller.mocks, controller.agentUrl],
+  );
 
   // ---- pointer gestures ----------------------------------------------------
   /**
@@ -257,6 +295,9 @@ export function Board() {
   );
   const loose = useMemo(() => visibleLooseAssets(board, viewBounds), [board, viewBounds]);
   const visible = useMemo(() => visibleBubbles(board, viewBounds), [board, viewBounds]);
+  // The tab strip lists the *document*, not the viewport: it is how a Bubble that has been
+  // panned off screen is reached, so culling it to what is already visible would defeat it.
+  const tabs = useMemo(() => bubbleTabs(board), [board]);
 
   // Bubble lookup for the stable drag handler, without rebuilding it per render.
   const boardRef = useRef(board);
@@ -300,6 +341,15 @@ export function Board() {
         dragStart: () => {},
         scale: () => {},
       },
+      // The token itself lives on the server (`app/src/board/agentTokenStore.ts`); what the
+      // board tracks is only *which* Bubbles have one, so the card can say "set".
+      tokenChange: (id: string, set: boolean) =>
+        setTokenIds((ids) => {
+          const next = new Set(ids);
+          if (set) next.add(id);
+          else next.delete(id);
+          return next;
+        }),
     };
   }, [boardPoint, dispatch]);
 
@@ -400,7 +450,7 @@ export function Board() {
                     label: file.name,
                     mediaType: file.type || undefined,
                     bytes: file.size,
-                    source: 'user',
+                    source: 'holder',
                   }),
                 });
               })
@@ -421,7 +471,7 @@ export function Board() {
                   label: file.name,
                   mediaType: file.type || undefined,
                   bytes: file.size,
-                  source: 'user',
+                  source: 'holder',
                 }),
               });
             })
@@ -464,15 +514,7 @@ export function Board() {
           backgroundSize: grid.backgroundSize,
           backgroundPosition: grid.backgroundPosition,
         }}
-        onDoubleClick={(event) => {
-          const point = boardPoint(event.clientX, event.clientY);
-          dispatch({
-            type: 'addBubble',
-            input: mockBubbleInput(point, { origin: window.location.origin }),
-            id: newId('bub'),
-          });
-        }}
-        onDragOver={(event) => event.preventDefault()}
+          onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => onDrop(event)}
       >
         <div className="board__layer" style={{ transform }}>
@@ -493,9 +535,11 @@ export function Board() {
               lod={lod}
               selected={selectedId === bubble.id}
               selectedAssetId={selectedAssetId}
-              assetPanel={renderAssetPanel(bubble)}
-              handlers={bubbleHandlers}
-            />
+                assetPanel={renderAssetPanel(bubble)}
+                  handlers={bubbleHandlers}
+                  tokenSet={tokenIds.has(bubble.id)}
+                  tokenFromEnv={controller.agentToken}
+                />
           ))}
         </div>
       </div>
@@ -507,83 +551,37 @@ export function Board() {
         bubbles={board.objects.length}
         visible={visible.length}
         inFlight={inFlight}
+        tabs={tabs}
+        activeId={selectedId}
         onZoom={(factor) =>
           dispatch({ type: 'camera', ...zoomBy(camera, factor, viewport, config) })
         }
         onFit={() =>
           dispatch({ type: 'camera', ...fitCamera(boardBounds(board.objects), viewport, config) })
         }
-          onNew={() => {
-            const point = boardPoint(viewport.width / 2, viewport.height / 2);
-            dispatch({
-              type: 'addBubble',
-              input: mockBubbleInput(point, { origin: window.location.origin }),
-              id: newId('bub'),
-            });
-          }}
+        onNew={() => {
+          const point = boardPoint(viewport.width / 2, viewport.height / 2);
+          dispatch({
+            type: 'addBubble',
+            input: newBubbleInput(point),
+            id: newId('bub'),
+          });
+        }}
+        onFocusBubble={(id) => {
+          const target = boardRef.current.objects.find((bubble) => bubble.id === id);
+          // Selecting is half of it: the strip marks the current Bubble from the selection,
+          // so framing one is also how you make it the current one. The viewport comes from
+          // the ref for the same reason the drag handlers read the camera from one — a click
+          // must not close over a size that has since changed.
+          dispatch({ type: 'select', id });
+          if (!target) return;
+          dispatch({
+            type: 'camera',
+            ...focusCamera(bubbleBounds(target), viewportRef.current, config),
+          });
+        }}
       />
     </div>
   );
 }
 
-interface BoardHudProps {
-  controller: ReturnType<typeof useBoard>;
-  zoom: number;
-  lod: string;
-  bubbles: number;
-  visible: number;
-  inFlight: number;
-  onZoom: (factor: number) => void;
-  onFit: () => void;
-  onNew: () => void;
-}
-
-function BoardHud({
-  controller,
-  zoom,
-  lod,
-  bubbles,
-  visible,
-  inFlight,
-  onZoom,
-  onFit,
-  onNew,
-}: BoardHudProps) {
-  const { status, error, saving, reload } = controller;
-
-  return (
-    <div className="hud">
-      <button type="button" className="hud__new" onClick={onNew}>
-        + bubble
-      </button>
-
-      <div className="hud__stats">
-        <strong>{bubbles}</strong> bubbles · <strong>{visible}</strong> drawn ·{' '}
-        {zoom >= 1 ? `${Math.round(zoom * 100)}%` : `${(zoom * 100).toFixed(1)}%`} · {lod}
-        {inFlight > 0 && <span className="hud__working"> · {inFlight} agent(s) working</span>}
-      </div>
-
-      <div className="hud__controls">
-        <button type="button" onClick={() => onZoom(1 / 1.4)} title="Zoom out">
-          −
-        </button>
-        <button type="button" onClick={() => onZoom(1.4)} title="Zoom in">
-          +
-        </button>
-        <button type="button" onClick={onFit} title="Zoom to fit (0)">
-          fit
-        </button>
-      </div>
-
-      <div className="hud__status" data-status={status}>
-        {status === 'loading' && 'loading board…'}
-        {status === 'ready' && (saving ? 'saving…' : 'saved')}
-        {status === 'error' && (
-          <button type="button" onClick={reload} title={error ?? undefined}>
-            board unavailable — retry
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}

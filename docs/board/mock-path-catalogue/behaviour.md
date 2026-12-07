@@ -46,13 +46,19 @@ being one agent run ten times.
 
 ## Assignment
 
-Adding a Bubble is the only moment a path is chosen. Both ways of adding one — a
-double-click on the board and the HUD's **+ bubble** button — build the Bubble with
+Adding a Bubble is the only moment a path is chosen. There is **one** way to add one — the
+HUD's **+ bubble** button — and it builds the Bubble with
 `app/src/board/mockPaths.ts#mockBubbleInput`, which names it, tints it and points
 `config.agentUri` at the mock's route for that path
 (`app/src/board/mockPaths.ts#mockAgentUri`). Choosing itself is
 `app/src/board/mockPaths.ts#pickMockPath`, which takes its randomness as a parameter so the
 choice can be pinned in a test.
+
+Assignment happens only while the demo is being served, and **the demo is off by default**:
+it is opt-in, because a board pointed at real agents must not be handed scripted ones
+(`docs/agent/mock-agent/behaviour.md`). With the demo off a new Bubble is created blank
+rather than attached to a path. The catalogue itself is unchanged by that: the switch
+decides whether a path is *chosen*, never what a path is.
 
 Nothing re-assigns a path afterwards. A Bubble loaded from a saved board carries its own
 label and its own agent, and the catalogue only ever *reads* one back out of a URI

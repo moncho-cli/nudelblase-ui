@@ -13,8 +13,9 @@ import { after, before, describe, it } from 'node:test';
 import { createBlackboardServer } from '../api/server.js';
 import { createBubble, createMessage } from '../app/src/board/factory.ts';
 import { agentEndpoint, mergeAgentReply, pingAgent } from '../app/src/board/merge.ts';
+import { SESSION_HEADER } from '../nudelblase/protocol.ts';
 import { boardReducer } from '../app/src/board/store.ts';
-import { normalizeBoard } from '../app/src/board/factory.ts';
+import { normalizeBoard, normalizeAsset } from '../app/src/board/factory.ts';
 import { DEFAULT_PROTOCOL_CONFIG } from '../app/src/board/model.ts';
 
 /** A stub agent whose behaviour each test sets. */
@@ -56,6 +57,59 @@ function bubbleWithAgent(path = '/') {
 
 const proxy = () => `http://127.0.0.1:${blackboardPort}/api/agent`;
 
+describe('the asset shape the protocol now defines', () => {
+  it('reads a `view` object, which is where §5 nests presentation', () => {
+    // The protocol carries presentation nested; this board stores it flat. An agent that sends
+    // the shape the document describes must not have its geometry silently dropped.
+    const asset = normalizeAsset({
+      id: 'a1',
+      kind: 'image',
+      uri: 'https://board.example/content/a1',
+      source: 'agent',
+      view: { angle: 90, distance: 240, width: 240, height: 160 },
+    });
+    assert.equal(asset.angle, 90);
+    assert.equal(asset.distance, 240);
+    assert.equal(asset.width, 240);
+    assert.equal(asset.height, 160);
+  });
+
+  it('still reads the flat spelling, and lets `view` win when both are present', () => {
+    const flat = normalizeAsset({ id: 'a2', uri: 'https://x/a2', angle: 30, distance: 100 });
+    assert.equal(flat.angle, 30, 'the legacy flat spelling must keep opening unchanged');
+
+    const both = normalizeAsset({
+      id: 'a3',
+      uri: 'https://x/a3',
+      angle: 30,
+      view: { angle: 90 },
+    });
+    assert.equal(both.angle, 90, 'a document carrying the protocol shape is saying it deliberately');
+  });
+
+  it('keeps the geometry a partial update left out, through a reply', () => {
+    const bubble = createBubble({ x: 0, y: 0 });
+    bubble.assets = [normalizeAsset({ id: 'a1', uri: 'https://x/a1', angle: 45, distance: 240 })];
+
+    // A patch naming only the label: the protocol says a reply carries what changed, so the
+    // angle must survive rather than reset to 0.
+    const merged = mergeAgentReply(bubble, { assets: [{ id: 'a1', label: 'renamed' }] });
+    assert.equal(merged.assets[0].angle, 45);
+    assert.equal(merged.assets[0].distance, 240);
+  });
+
+  it('carries `sha256` when a producer supplies it', () => {
+    const asset = normalizeAsset({
+      id: 'a4',
+      uri: 'https://x/a4',
+      bytes: 284113,
+      sha256: 'a'.repeat(64),
+    });
+    assert.equal(asset.sha256, 'a'.repeat(64));
+    assert.equal(asset.bytes, 284113);
+  });
+});
+
 describe('agent endpoint parsing', () => {
   it('accepts http and https, and rejects what it cannot call', () => {
     const bubble = createBubble({ x: 0, y: 0 });
@@ -71,7 +125,6 @@ describe('agent endpoint parsing', () => {
     assert.equal(agentEndpoint(bubble).href, 'http://localhost:9000/agent');
   });
 });
-
 describe('agent round-trip', () => {
   it('carries a Bubble out and a partial Bubble back', async () => {
     agentHandler = (req, res) => {
@@ -96,7 +149,7 @@ describe('agent round-trip', () => {
     bubble.id = 'b1';
     bubble.config.agentUri = `http://127.0.0.1:${agentPort}/`;
 
-    const patch = await pingAgent(bubble, { proxy: proxy() });
+    const patch = await pingAgent(bubble, { transport: 'proxy', proxy: proxy() });
     const merged = mergeAgentReply(bubble, patch);
 
     assert.equal(merged.conversation.messages.length, 1);
@@ -111,7 +164,7 @@ describe('agent round-trip', () => {
     };
 
     await assert.rejects(
-      () => pingAgent(bubbleWithAgent(), { proxy: proxy() }),
+      () => pingAgent(bubbleWithAgent(), { transport: 'proxy', proxy: proxy() }),
       /agent replied 500/,
     );
   });
@@ -121,16 +174,41 @@ describe('agent round-trip', () => {
     // Port 1 on loopback refuses connections.
     bubble.config.agentUri = 'http://127.0.0.1:1/agent';
 
-    await assert.rejects(() => pingAgent(bubble, { proxy: proxy() }), /agent unreachable/);
+    await assert.rejects(() => pingAgent(bubble, { transport: 'proxy', proxy: proxy() }), /agent unreachable/);
   });
 
   it('refuses a bubble with no agent url instead of calling the proxy', async () => {
     const before = agentCalls;
     await assert.rejects(
-      () => pingAgent(createBubble({ x: 0, y: 0 }), { proxy: proxy() }),
+      () => pingAgent(createBubble({ x: 0, y: 0 }), { transport: 'proxy', proxy: proxy() }),
       /no agent URI/,
     );
     assert.equal(agentCalls, before, 'no request should have been made');
+  });
+
+  it('carries the Bubble id as a session header, so one port can serve many', async () => {
+    // The header is what lets one agent process route a request to the right session
+    // *before* it parses the body. It has to survive the board's own proxy, which is a hop
+    // it did not have to cross before — and the body must still carry the same id, because
+    // that is the fallback a peer without the header relies on.
+    let header = null;
+    let bodyId = null;
+    agentHandler = (req, res) => {
+      header = req.headers[SESSION_HEADER];
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        bodyId = JSON.parse(Buffer.concat(chunks).toString('utf8')).bubble.id;
+        res.writeHead(204).end();
+      });
+    };
+
+    const bubble = bubbleWithAgent();
+    bubble.id = 'bub_session_1';
+    await pingAgent(bubble, { transport: 'proxy', proxy: proxy() });
+
+    assert.equal(header, 'bub_session_1', 'the session must reach the agent through the proxy');
+    assert.equal(bodyId, 'bub_session_1', 'and the body still carries it, as the fallback');
   });
 
   it('treats an empty 204 answer as no change, not as a failure', async () => {
@@ -141,7 +219,7 @@ describe('agent round-trip', () => {
     // A 204 has no body, and it is the protocol's own "nothing to add". The client must
     // therefore resolve to a null patch — parsing the empty body as JSON would turn a
     // correct agent into an error chip on every idle poll.
-    assert.equal(await pingAgent(bubbleWithAgent(), { proxy: proxy() }), null);
+    assert.equal(await pingAgent(bubbleWithAgent(), { transport: 'proxy', proxy: proxy() }), null);
   });
 });
 

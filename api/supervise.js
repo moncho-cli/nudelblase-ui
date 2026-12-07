@@ -20,6 +20,8 @@
  *
  *   node api/supervise.js        # or: npm run supervise
  */
+// Loaded first, so the port and the restart delay come from the board's own `.env`.
+import './env.js';
 import { spawn } from 'node:child_process';
 
 const PORT = Number(process.env.PORT ?? 34001);

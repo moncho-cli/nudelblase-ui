@@ -12,9 +12,13 @@
  *   - a Bubble whose newest word is the user's is due immediately, rather than waiting
  *     out an interval the user already spent typing (`BubbleAgentState.needsPing`);
  *   - otherwise it is due once `pollMs` has passed since the last ping.
+ *
+ * `pollMs` is floored at the protocol's `POLL_FLOOR_MS`: a document that names a shorter
+ * interval is clamped up rather than honoured, because the obligation to police an abusive
+ * rate is the holder's (`PROTOCOL.md` §12), not the agent's.
  */
 import { agentEndpoint } from './merge.ts';
-import type { Bubble } from './model.ts';
+import { POLL_FLOOR_MS, type Bubble } from './model.ts';
 
 export function isDue(bubble: Bubble, now: number, enabled: boolean): boolean {
   if (!enabled) return false;
@@ -30,7 +34,10 @@ export function isDue(bubble: Bubble, now: number, enabled: boolean): boolean {
   // A timestamp from the future (clock skew, or a hand-edited file) must not
   // park a Bubble forever; treat it as due rather than waiting out the skew.
   if (!Number.isFinite(elapsed) || elapsed < 0) return true;
-  return elapsed >= bubble.config.pollMs;
+  // Clamped, not trusted: a hand-edited `pollMs: 10` would otherwise ask an agent a hundred
+  // times a second. The floor is the protocol's, so the same rule holds for any holder.
+  const interval = Math.max(POLL_FLOOR_MS, Number(bubble.config.pollMs) || 0);
+  return elapsed >= interval;
 }
 
 /** The ids of every Bubble due at `now`, in board order. */

@@ -37,11 +37,11 @@ that *can* express a CLI transcript would drift into being one.
 
 ## `config` carries the agent binding
 
-`app/src/board/model.ts#BubbleConfig` includes `agentUrl`, `pollMs` and `autoPoll`.
+`app/src/board/model.ts#BubbleConfig` includes `agentUri`, `pollMs` and `autoPoll`.
 Because each Bubble names its own agent, two Bubbles on the same board can be served by
 different agents — one local, one remote — and neither knows the other exists. An empty
-`agentUrl` means no agent is attached, which is the default
-(`app/src/board/model.ts#DEFAULT_BUBBLE_CONFIG`).
+`agentUri` means no agent is attached, which is the default
+(`app/src/board/model.ts#defaultBubbleConfig`).
 
 ## Guarantees
 

@@ -39,11 +39,14 @@
  */
 import {
   normalizeAssetScale,
+  assetViewOf,
   type Asset,
   type ConversationMessage,
   type MessageRole,
   type Nudelblase,
   type NudelblaseConfig,
+  type NudelblaseRequest,
+  type NudelblaseState,
 } from './model.ts';
 
 /**
@@ -58,6 +61,10 @@ export interface ReplyPatch {
   conversation?: { messages?: Array<Partial<ConversationMessage>> };
   assets?: Array<Partial<Asset>>;
   config?: Partial<NudelblaseConfig>;
+  /** The agent's own report; replaced wholesale, never merged key by key (§3.3). */
+  state?: NudelblaseState;
+  /** What the agent needs the holder to do; keyed by `id`, like assets (§3.3, §6). */
+  requests?: Array<Partial<NudelblaseRequest>>;
 }
 
 /**
@@ -193,11 +200,16 @@ function normalizeAssetReply(candidate: Partial<Asset>, fallback?: Asset): Asset
     kind: candidate.kind ?? fallback?.kind ?? 'unknown',
     uri,
     label: candidate.label ?? fallback?.label ?? uri.split('/').pop() ?? 'asset',
-    angle: Number(candidate.angle ?? fallback?.angle ?? 0),
-    distance: Number(candidate.distance ?? fallback?.distance ?? 0),
-    width: Number(candidate.width ?? fallback?.width ?? 0),
-    height: Number(candidate.height ?? fallback?.height ?? 0),
-    source: candidate.source === 'user' ? 'user' : (fallback?.source ?? 'agent'),
+    ...assetViewOf(candidate, fallback),
+    // The holder is the only source of an asset that is not the agent's (`PROTOCOL.md` §5).
+    // A legacy document — or a reply that predates the rename — says `user` for the same
+    // peer, so both spellings read as `holder` rather than leaving two words for one idea.
+    // The comparison is widened because `user` is no longer in the type: it survives only in
+    // documents written before the rename, which is exactly the case being handled.
+    source:
+      candidate.source === 'holder' || (candidate.source as string | undefined) === 'user'
+        ? 'holder'
+        : (fallback?.source ?? 'agent'),
     createdAt: candidate.createdAt ?? fallback?.createdAt ?? new Date().toISOString(),
     ...(candidate.note ?? fallback?.note ? { note: candidate.note ?? fallback?.note } : {}),
     ...(candidate.mediaType ?? fallback?.mediaType
@@ -223,6 +235,92 @@ function normalizeAssetReply(candidate: Partial<Asset>, fallback?: Asset): Asset
  * Arranging assets around the centre is a *view* concern and happens after this,
  * in the board — the protocol must not require a layout to merge.
  */
+/**
+ * Union two request lists by id, with the reply winning — the same rule as assets (§3.3).
+ *
+ * A request an agent re-issues on every poll is the *same* request, so an existing id is
+ * updated in place rather than appended as a twin. That is also how the holder moves a
+ * request on: it sets a new `state` on the id the agent already has, and the agent sees the
+ * outcome on the next poll without a second channel.
+ *
+ * A request that cannot even name itself is skipped: an idless request could not be keyed,
+ * so it would append a fresh twin on every poll.
+ */
+export function mergeRequests(
+  base: NudelblaseRequest[],
+  incoming: Array<Partial<NudelblaseRequest>> | undefined,
+): NudelblaseRequest[] {
+  const incomingRequests = replyList<Partial<NudelblaseRequest>>(incoming);
+  if (incomingRequests.length === 0) return base;
+
+  const byId = new Map(base.map((request) => [request.id, request]));
+  const order = base.map((request) => request.id);
+
+  for (const candidate of incomingRequests) {
+    if (!isNonEmptyId(candidate?.id)) continue;
+    const existing = byId.get(candidate.id as string);
+    byId.set(candidate.id as string, normalizeRequestReply(candidate as NudelblaseRequest, existing));
+    if (!existing) order.push(candidate.id as string);
+  }
+
+  return order.map((id) => byId.get(id)).filter((request): request is NudelblaseRequest => Boolean(request));
+}
+
+/** Whether a value is a usable request id — non-empty, and not just whitespace. */
+function isNonEmptyId(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Fill a request in from a reply, keeping what the reply left out — as with an asset (§3.3).
+ *
+ * `fallback` is the request being updated: a reply that only changes `why` must not blank the
+ * `uri`, or the holder would fulfil a fetch against nothing. `kind` and `state` default to the
+ * protocol's starting point when neither the reply nor the held request says otherwise.
+ */
+function normalizeRequestReply(
+  candidate: Partial<NudelblaseRequest>,
+  fallback?: NudelblaseRequest,
+): NudelblaseRequest {
+  return {
+    id: String(candidate.id ?? fallback?.id ?? ''),
+    kind: candidate.kind ?? fallback?.kind ?? 'fetch',
+    state: candidate.state ?? fallback?.state ?? 'requested',
+    ...((candidate.why ?? fallback?.why) ? { why: candidate.why ?? fallback?.why } : {}),
+    ...((candidate.uri ?? fallback?.uri) ? { uri: candidate.uri ?? fallback?.uri } : {}),
+    ...((candidate.detail ?? fallback?.detail)
+      ? { detail: candidate.detail ?? fallback?.detail }
+      : {}),
+  };
+}
+
+/** Convenience for an agent asking the holder to fetch something (§6). */
+export function replyRequest(
+  kind: NudelblaseRequest['kind'],
+  { uri, why }: { uri?: string; why?: string } = {},
+): Partial<NudelblaseRequest> {
+  return {
+    id: newId('req'),
+    kind,
+    state: 'requested',
+    ...(uri ? { uri } : {}),
+    ...(why ? { why } : {}),
+  };
+}
+
+/**
+ * The `requests` member of a merged nudelblase, as a spreadable fragment.
+ *
+ * Kept separate so `mergeReply` stays a readable list of members, and so the "absent rather
+ * than an explicit `undefined`" rule is stated in one place: a document where nobody has asked
+ * for anything carries no `requests` key at all, rather than an empty array that a reader has
+ * to know means the same thing.
+ */
+function mergeRequestMember(nudelblase: Nudelblase, reply: ReplyPatch): { requests?: NudelblaseRequest[] } {
+  const merged = mergeRequests(nudelblase.requests ?? [], reply.requests);
+  return merged.length > 0 ? { requests: merged } : {};
+}
+
 export function mergeReply(
   nudelblase: Nudelblase,
   reply: ReplyPatch | null | undefined,
@@ -247,6 +345,14 @@ export function mergeReply(
       ? (conversation as { messages?: unknown }).messages
       : undefined;
 
+  // `state` **replaces wholesale** (§3.3): a phase legitimately moves `working` → `idle`,
+  // and a key-by-key merge would leave the old `detail` beside the new phase. A reply with
+  // no `state` leaves whatever the holder already has untouched.
+  const replyState =
+    reply.state && typeof reply.state === 'object' && !Array.isArray(reply.state)
+      ? (reply.state as NudelblaseState)
+      : undefined;
+
   return {
     ...nudelblase,
     // Identity and position are the holder's, whatever the reply claims.
@@ -262,7 +368,13 @@ export function mergeReply(
       ),
     },
     assets: mergeAssets(nudelblase.assets, reply.assets),
+    // Requests merge by id like assets, so a re-issued request is an update to the one the
+    // holder already has, and the holder's own `fulfilled`/`refused` on it survives (§6).
+    ...mergeRequestMember(nudelblase, reply),
     config: { ...nudelblase.config, ...configPatch },
+    // Absent when neither the reply nor the held object has a report, so "no state" stays
+    // the absence of the key rather than an explicit `undefined`.
+    ...((replyState ?? nudelblase.state) ? { state: replyState ?? nudelblase.state } : {}),
   };
 }
 

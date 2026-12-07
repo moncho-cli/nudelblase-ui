@@ -53,8 +53,11 @@ export interface ValidationResult {
 }
 
 const ASSET_KINDS = new Set(['image', 'video', 'audio', 'iframe', 'text', 'file', 'unknown']);
-const ASSET_SOURCES = new Set(['user', 'agent']);
+const ASSET_SOURCES = new Set(['holder', 'agent']);
 const MESSAGE_ROLES = new Set(['user', 'agent', 'system']);
+const AGENT_PHASES = new Set(['idle', 'working', 'error', 'unknown']);
+const REQUEST_KINDS = new Set(['fetch', 'branch']);
+const REQUEST_STATES = new Set(['requested', 'fulfilled', 'refused', 'unreachable']);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -128,17 +131,21 @@ export function validateAsset(
   checkUri(asset.uri, `${path}.uri`, issues);
 
   if (asset.kind !== undefined && !ASSET_KINDS.has(String(asset.kind))) {
+    // `PROTOCOL.md` §5: a peer must **not** refuse an asset for an unrecognised `kind`, since
+    // the vocabulary is open — the SHOULD is on the producer, not a gate on the reader. So an
+    // unknown kind is a warning: the asset is usable, and a reader that cannot place it draws
+    // its own stand-in rather than dropping what it was handed.
     issues.push({
       path: `${path}.kind`,
-      message: `unknown kind "${asset.kind}"; expected one of ${[...ASSET_KINDS].join(', ')}`,
-      severity: 'error',
+      message: `unrecognised kind "${asset.kind}"; a view will draw it as its own stand-in`,
+      severity: 'warning',
     });
   }
 
   if (asset.source !== undefined && !ASSET_SOURCES.has(String(asset.source))) {
     issues.push({
       path: `${path}.source`,
-      message: `unknown source "${asset.source}"; expected "user" or "agent"`,
+      message: `unknown source "${asset.source}"; expected "holder" or "agent"`,
       severity: 'error',
     });
   }
@@ -230,6 +237,102 @@ export function validateMessage(message: unknown, indexPath: string): Validation
       severity: 'error',
     });
   }
+
+  return issues;
+}
+
+/**
+ * Validate the agent-owned `state` block, from `PROTOCOL.md` §2.
+ *
+ * The holder never writes this, so the only places it is checked are a document on its way
+ * to an agent and an agent's own reply. A `phase` outside the four is an error because the
+ * vocabulary is closed — a view has to draw one of four marks — while `since` and `detail`
+ * are informational and are only checked for their type.
+ */
+export function validateState(state: unknown, path = 'state'): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+
+  if (state === undefined) return issues;
+  if (!isPlainObject(state)) {
+    return [{ path, message: '`state` must be an object', severity: 'error' }];
+  }
+
+  if (!AGENT_PHASES.has(String(state.phase))) {
+    issues.push({
+      path: `${path}.phase`,
+      message: `unknown phase "${state.phase}"; expected one of ${[...AGENT_PHASES].join(', ')}`,
+      severity: 'error',
+    });
+  }
+
+  if (state.since !== undefined && !isTimestamp(state.since)) {
+    issues.push({ path: `${path}.since`, message: '`since` must be an ISO-8601 timestamp', severity: 'error' });
+  }
+
+  if (state.detail !== undefined && typeof state.detail !== 'string') {
+    issues.push({ path: `${path}.detail`, message: '`detail` must be a string', severity: 'error' });
+  }
+
+  return issues;
+}
+
+/**
+ * Validate the `requests` member, from `PROTOCOL.md` §6.
+ *
+ * Every member is checked for shape, and the two vocabularies are closed: an unknown `kind`
+ * leaves the holder unable to act, and an unknown `state` leaves it unable to tell an answered
+ * request from an open one. A `fetch` without a `uri` is a request to fetch nothing, which is a
+ * refusal rather than a warning — there is no sensible thing for the holder to do with it.
+ */
+export function validateRequests(requests: unknown, path = 'requests'): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+
+  if (requests === undefined) return issues;
+  if (!Array.isArray(requests)) {
+    return [{ path, message: '`requests` must be an array', severity: 'error' }];
+  }
+
+  requests.forEach((request, index) => {
+    const at = `${path}[${index}]`;
+    if (!isPlainObject(request)) {
+      issues.push({ path: at, message: 'a request must be an object', severity: 'error' });
+      return;
+    }
+
+    if (!isNonEmptyString(request.id)) {
+      issues.push({ path: `${at}.id`, message: 'a request needs a non-empty `id`', severity: 'error' });
+    }
+
+    if (!REQUEST_KINDS.has(String(request.kind))) {
+      issues.push({
+        path: `${at}.kind`,
+        message: `unknown kind "${request.kind}"; expected one of ${[...REQUEST_KINDS].join(', ')}`,
+        severity: 'error',
+      });
+    }
+
+    if (!REQUEST_STATES.has(String(request.state))) {
+      issues.push({
+        path: `${at}.state`,
+        message: `unknown state "${request.state}"; expected one of ${[...REQUEST_STATES].join(', ')}`,
+        severity: 'error',
+      });
+    }
+
+    if (request.kind === 'fetch' && !isNonEmptyString(request.uri)) {
+      issues.push({ path: `${at}.uri`, message: 'a `fetch` request needs a `uri` to fetch', severity: 'error' });
+    }
+
+    if (request.uri !== undefined && !isNonEmptyString(request.uri)) {
+      issues.push({ path: `${at}.uri`, message: '`uri`, when given, must not be empty', severity: 'error' });
+    }
+
+    for (const key of ['why', 'detail']) {
+      if (request[key] !== undefined && typeof request[key] !== 'string') {
+        issues.push({ path: `${at}.${key}`, message: `\`${key}\` must be a string`, severity: 'error' });
+      }
+    }
+  });
 
   return issues;
 }
@@ -350,6 +453,8 @@ export function validateNudelblase(input: unknown, against?: ProtocolVersion): V
   }
 
   issues.push(...validateProtocolConfig(candidate.config));
+  issues.push(...validateState(candidate.state));
+  issues.push(...validateRequests(candidate.requests));
 
   return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
 }
@@ -427,6 +532,19 @@ export function validateReply(input: unknown): ValidationResult {
         }
       }
     }
+  }
+
+  // `state` is the one member a reply *may* set that the holder never writes (§2), so an
+  // agent's phase is checked for shape here rather than refused as the holder's key.
+  if (reply.state !== undefined) {
+    issues.push(...validateState(reply.state, 'state'));
+  }
+
+  // Like an asset, a request an agent adds may omit nothing but its own `id`... which it may
+  // not: a request the holder cannot key would append a twin on every poll, so an idless one
+  // is refused rather than quietly assigned one.
+  if (reply.requests !== undefined) {
+    issues.push(...validateRequests(reply.requests));
   }
 
   return { ok: !issues.some((issue) => issue.severity === 'error'), issues };

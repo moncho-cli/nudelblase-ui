@@ -14,9 +14,11 @@
  *
  * Keeping the rules in the realm means an agent implementer reads one definition. If
  * this file restated them, the two would drift and the protocol would be a lie.
- */
-import { mergeReply, type ReplyPatch } from '../../../nudelblase/exchange.ts';
-import { agentEndpoint as protocolAgentEndpoint } from '../../../nudelblase/protocol.ts';
+ */import { mergeReply, type ReplyPatch } from '../../../nudelblase/exchange.ts';
+import {
+  SESSION_HEADER,
+  agentEndpoint as protocolAgentEndpoint,
+} from '../../../nudelblase/protocol.ts';
 
 import { createAsset, createMessage } from './factory.ts';
 import type { Asset, Bubble, ConversationMessage } from './model.ts';
@@ -58,15 +60,35 @@ export function agentEndpoint(bubble: Bubble): URL | null {
  */
 export async function pingAgent(
   bubble: Bubble,
-  { proxy = '/api/agent', timeoutMs = 20_000 }: { proxy?: string; timeoutMs?: number } = {},
+  {
+    proxy = '/api/agent',
+    timeoutMs = 20_000,
+    transport = 'direct',
+    token,
+  }: { proxy?: string; timeoutMs?: number; transport?: 'direct' | 'proxy'; token?: string } = {},
 ): Promise<AgentBubblePatch | null> {
   const endpoint = agentEndpoint(bubble);
   if (!endpoint) throw new Error('this Bubble has no agent URI');
 
-  const response = await fetch(proxy, {
+  // The session header is what lets an agent serving many nudelblases on one port route a
+  // request *before* it parses the body; the body's own `id` remains the fallback for a peer
+  // that ignores it (`nudelblase/protocol.ts#SESSION_HEADER`). It is sent in both transports:
+  // it is a protocol header, not a property of the proxy.
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    [SESSION_HEADER]: bubble.id,
+  };
+
+  // §3.1: the body is the whole nudelblase. Direct mode says so literally. Proxy mode wraps it
+  // with the destination, because the server cannot otherwise know which URL to forward to —
+  // that wrapper is the proxy's own envelope and never the protocol's.
+  const direct = transport === 'direct';
+  if (direct && token) headers.authorization = `Bearer ${token}`;
+
+  const response = await fetch(direct ? endpoint : proxy, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ agentUrl: endpoint.toString(), bubble }),
+    headers,
+    body: JSON.stringify(direct ? bubble : { agentUrl: endpoint.toString(), bubble }),
     signal: AbortSignal.timeout(timeoutMs),
   });
 
@@ -85,8 +107,7 @@ export async function pingAgent(
 }
 
 /** Convenience for a one-off asset an agent wants to attach by URI. */
-export function agentAsset(uri: string, note?: string): Asset {
-  return createAsset({ uri, source: 'agent', ...(note ? { note } : {}) });
+export function agentAsset(uri: string, note?: string): Asset {  return createAsset({ uri, source: 'agent', ...(note ? { note } : {}) });
 }
 
 /** Convenience for an agent note in the conversation. */

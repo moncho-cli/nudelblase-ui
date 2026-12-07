@@ -344,9 +344,23 @@ export function createMockRouter({ sleep = realSleep } = {}) {
       return;
     }
 
-    const answered = await answerMock(path, read.value.bubble, { sleep });
+      const answered = await answerMock(path, unwrapNudelblase(read.value), { sleep });
     send(res, answered.status, answered.body);
   };
+}
+
+/**
+ * The body a peer sent, as the nudelblase itself.
+ *
+ * §3.1 says the body **is** the whole nudelblase, and direct transport sends exactly that. The
+ * proxy, though, wraps it as `{ agentUrl, bubble }`, because the server has to be told which URL
+ * to forward to. Both arrive here, so this accepts both: a mock that only understood the
+ * proxy's envelope would stop answering the moment the board switched to the transport the
+ * protocol actually describes.
+ */
+function unwrapNudelblase(body) {
+  if (body && typeof body === 'object' && body.bubble) return body.bubble;
+  return body;
 }
 
 /**

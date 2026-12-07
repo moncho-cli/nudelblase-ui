@@ -1,0 +1,23 @@
+capability: polling-schedule
+domain: agent
+summary: Each Bubble is pinged on its own interval, and never while a request is in flight.
+code:
+  - app/src/board/scheduling.ts#isDue
+  - app/src/board/scheduling.ts#dueBubbleIds
+  - nudelblase/model.ts#POLL_FLOOR_MS
+  - app/src/board/useAgentPolling.ts#useAgentPolling
+  - app/src/board/useAgentPolling.ts#AgentActivity
+  - app/src/board/agentLoop.ts#pingsForDue
+  - app/src/board/agentLoop.ts#runDuePings
+  - app/src/board/model.ts#BubbleAgentState
+  - app/src/board/model.ts#BubbleConfig
+tests:
+  - tests/agent-scheduling.test.mjs#is due immediately when it has never been pinged
+  - tests/agent-scheduling.test.mjs#is due at once when the user has just said something new
+  - tests/agent-scheduling.test.mjs#waits out its own interval before being due again
+  - tests/agent-scheduling.test.mjs#clamps a lower interval to the protocol floor instead of honouring it
+  - tests/agent-scheduling.test.mjs#never piles a second request onto an agent that is still answering
+  - tests/agent-scheduling.test.mjs#ignores a Bubble with no agent or auto-poll off
+  - tests/agent-scheduling.test.mjs#stays quiet when polling is switched off board-wide
+  - tests/agent-scheduling.test.mjs#does not park a Bubble whose timestamp is in the future
+  - tests/agent-scheduling.test.mjs#reports every due Bubble in board order, independently per interval

@@ -124,6 +124,20 @@
   width: 64px;
 }
 
+.toolbar__token-clear {
+  font-size: 10.5px !important;
+  color: var(--board-dim) !important;
+}
+
+.toolbar__token-clear:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toolbar__token-clear:not(:disabled):hover {
+  color: var(--board-bad) !important;
+}
+
 .toolbar__hint {
   flex-basis: 100%;
   margin: 0;

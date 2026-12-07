@@ -1,0 +1,46 @@
+capability: mock-agent
+domain: agent
+summary: A scripted path served as an ordinary agent, in beats, with the assets it names served from the same process.
+code:
+  - api/mock-agent.js#createMockRouter
+  - app/src/board/mockPaths.ts#mockOpeningAssetUri
+  - app/src/board/mockPaths.ts#openingTextFor
+  - api/mock-agent.js#matchMockRoute
+  - api/mock-agent.js#beatFor
+  - api/mock-agent.js#assetUriFor
+  - api/mock-agent.js#ackTextFor
+  - api/mock-agent.js#answerTextFor
+  - api/mock-agent.js#exchange
+  - api/mock-agent.js#replyFor
+  - api/mock-agent.js#answerMock
+  - api/mock-assets.js#renderFigure
+  - api/mock-assets.js#renderDocument
+  - api/mock-assets.js#renderMockAsset
+  - api/mock-assets.js#mockAssetMediaType
+  - api/server.js#createBlackboardServer
+  - api/server.js#mocksEnabled
+  - app/src/board/merge.ts#pingAgent
+tests:
+  - tests/mock-agent.test.mjs#defaults off, and turns on for any spelling of yes
+  - tests/mock-agent.test.mjs#serves the mock routes when on, and not at all when off
+  - tests/mock-agent.test.mjs#advertises the same answer on the config route, so the view never has to guess
+  - tests/mock-agent.test.mjs#opens before it is asked, then says nothing after it has answered
+  - tests/mock-agent.test.mjs#introduces every path by name, with a sample question to try
+  - tests/mock-agent.test.mjs#hangs the sample as turn 0, so it is never mistaken for an answer
+  - tests/mock-agent.test.mjs#opens with a conforming patch for every path, then falls quiet
+  - tests/mock-agent.test.mjs#asks once and never abandons the reply, however the due set changes
+  - tests/mock-agent.test.mjs#drops a reply only when the board is gone, so an unmount cannot update state
+  - tests/mock-agent.test.mjs#never asks a Bubble twice at once, even within a single commit
+  - tests/mock-agent.test.mjs#acknowledges first, then answers with an asset
+  - tests/mock-agent.test.mjs#waits out the thinking time before it answers, and not a tick longer
+  - tests/mock-agent.test.mjs#answers a second question as its own turn, not as a correction of the first
+  - tests/mock-agent.test.mjs#repeats itself safely: merging the same reply twice changes nothing
+  - tests/mock-agent.test.mjs#refuses a route that names a path the catalogue does not have
+  - tests/mock-agent.test.mjs#completes a whole path through a real socket, from 204 to an asset
+  - tests/mock-agent.test.mjs#serves the document a text path wrote, with the words that were asked
+  - tests/mock-agent.test.mjs#answers a HEAD without drawing the picture it would throw away
+  - tests/mock-agent.test.mjs#draws a different picture for a different question, and the same one for the same
+  - tests/mock-agent.test.mjs#reaches the mock through the blackboard server, on the same address the view uses
+  - tests/mock-agent.test.mjs#draws every figure style the catalogue can ask for
+  - tests/mock-agent.test.mjs#escapes the caption rather than letting a mark break the picture
+  - tests/mock-agent.test.mjs#states the media type its bytes must be served as

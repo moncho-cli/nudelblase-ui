@@ -35,6 +35,18 @@ Everything else is the agent's to write: new `conversation.messages`, new or cha
 `assets`, and the protocol config keys it may legitimately want to change (`pollMs`, for
 instance, to ask less often while it is busy).
 
+## `state` replaces, and it is the agent's
+
+A reply may carry `state`, the agent's own account of what it is doing
+(`nudelblase/exchange.ts#mergeReply`). It is the one merged member that **replaces
+wholesale** rather than merging key by key, and the reason is the phase: an agent legitimately
+moves `working` → `idle`, and a key-by-key merge would leave the old `detail` sitting beside
+the new phase. A reply that says nothing about `state` leaves the held one untouched.
+
+This is the only member the agent sets that the holder never writes. Everything positional
+and identifying is held by the holder; `state` runs the other way, which is why it is
+merged off a reply and never authored by the board.
+
 ## Idempotence, which is what makes polling safe
 
 Merging the same reply twice must change nothing. This is not tidiness — it is required by

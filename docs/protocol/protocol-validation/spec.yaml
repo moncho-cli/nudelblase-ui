@@ -7,6 +7,8 @@ code:
   - nudelblase/validate.ts#validateAsset
   - nudelblase/validate.ts#validateMessage
   - nudelblase/validate.ts#validateProtocolConfig
+  - nudelblase/validate.ts#validateState
+  - nudelblase/validate.ts#validateRequests
   - nudelblase/validate.ts#validateAssets
   - nudelblase/validate.ts#validateOneMessage
   - nudelblase/validate.ts#ValidationIssue
@@ -18,9 +20,15 @@ tests:
   - tests/nudelblase-validate.test.mjs#names the field and the reason when something is missing
   - tests/nudelblase-validate.test.mjs#refuses a foreign major, and accepts a higher minor of its own
   - tests/nudelblase-validate.test.mjs#only enforces the protocol config keys, never the view ones
+  - tests/nudelblase-validate.test.mjs#accepts the four agent phases and refuses anything outside them
+  - tests/nudelblase-validate.test.mjs#lets an agent report its own state in a reply, since the holder never writes it
+  - tests/nudelblase-validate.test.mjs#warns rather than fails on a kind it does not recognise, since the vocabulary is open
   - tests/nudelblase-validate.test.mjs#accepts an empty reply, which is how an agent says it has nothing to add
   - tests/nudelblase-validate.test.mjs#accepts the reference two-beat reply: a note, then a note with an asset
   - tests/nudelblase-validate.test.mjs#accepts a partial asset that only names a URI, since a reply carries changes
   - tests/nudelblase-validate.test.mjs#warns rather than fails when a reply tries to set what the holder owns
   - tests/nudelblase-validate.test.mjs#flags a blob: URI, which no peer but the creating tab can fetch
+  - tests/nudelblase-validate.test.mjs#refuses a request that names an unknown kind or state, and a fetch with no uri
+  - tests/nudelblase-validate.test.mjs#accepts a conforming request, and a branch needs no uri
+  - tests/nudelblase-validate.test.mjs#requires a request to name itself, since the id is what it merges on
   - tests/nudelblase-validate.test.mjs#assertValid throws a message naming every defect, not just the first

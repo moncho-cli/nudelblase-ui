@@ -47,7 +47,7 @@ meant to be slim, and an unbounded one would defeat that by accident.
 
 - `app/src/board/merge.ts#agentAsset` — build a hanging asset from a URL.
 - `app/src/board/merge.ts#agentMessage` — build an agent message.
-- `app/src/board/merge.ts#agentEndpoint` — read `config.agentUrl`, returning `null` for
+- `app/src/board/merge.ts#agentEndpoint` — read `config.agentUri`, returning `null` for
   anything that is not a usable http/https URL, so a typo is not a request.
 
 ## Proven by

@@ -1,0 +1,24 @@
+capability: wire-protocol
+domain: agent
+summary: The board pulls from each Bubble's agent over HTTP and merges the returned patch.
+code:
+  - app/src/board/merge.ts#pingAgent
+  - app/src/board/merge.ts#agentEndpoint
+    - app/src/board/merge.ts#AgentBubblePatch
+    - nudelblase/protocol.ts#SESSION_HEADER
+  - api/server.js#createBlackboardServer
+  - app/src/board/model.ts#BubbleConfig
+  - app/src/board/model.ts#BubbleAgentState
+  - nudelblase/protocol.ts#SESSION_HEADER
+tests:
+  - tests/agent-roundtrip.test.mjs#accepts http and https, and rejects what it cannot call
+  - tests/agent-roundtrip.test.mjs#carries the Bubble id as a session header, so one port can serve many
+  - tests/agent-roundtrip.test.mjs#carries a Bubble out and a partial Bubble back
+  - tests/agent-roundtrip.test.mjs#surfaces an agent error rather than hanging
+  - tests/agent-roundtrip.test.mjs#reports an unreachable agent as a proxy failure
+  - tests/agent-roundtrip.test.mjs#refuses a bubble with no agent url instead of calling the proxy
+    - tests/agent-roundtrip.test.mjs#treats an empty 204 answer as no change, not as a failure
+    - tests/agent-roundtrip.test.mjs#carries the Bubble id as a session header, so one port can serve many
+  - tests/agent-roundtrip.test.mjs#stops a Bubble from growing its conversation without bound
+  - tests/agent-roundtrip.test.mjs#keeps agent defaults sane
+  - tests/agent-roundtrip.test.mjs#carries the Bubble id as a session header, so one port can serve many

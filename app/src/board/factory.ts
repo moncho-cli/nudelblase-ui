@@ -21,6 +21,8 @@ import {
   DEFAULT_BOARD_CONFIG,
   EMPTY_AGENT_STATE,
   NUDELBLASE_NODE_TYPE,
+  type NudelblaseState,
+  assetViewOf,
   clamp,
   defaultBubbleConfig,
   inferAssetKind,
@@ -34,6 +36,7 @@ import {
   type ConversationMessage,
   type LooseAsset,
   type MessageRole,
+  type NudelblaseRequest,
 } from './model.ts';
 import { PROTOCOL_VERSION_STRING } from '../../../nudelblase/protocol.ts';
 
@@ -76,7 +79,7 @@ export function createAsset(input: CreateAssetInput): Asset {
     distance: input.distance ?? defaultBubbleConfig().radius,
     width: input.width ?? 0,
     height: input.height ?? 0,
-    source: input.source ?? 'user',
+    source: input.source ?? 'holder',
     createdAt: new Date().toISOString(),
     ...(input.note ? { note: input.note } : {}),
     ...(input.mediaType ? { mediaType: input.mediaType } : {}),
@@ -166,20 +169,26 @@ export function normalizeAsset(input: LegacyAsset): Asset {
   // `uri` is the protocol's field; `url` is what an older board wrote.
   const uri = String(input.uri ?? input.url ?? '');
   const defaults = defaultBubbleConfig();
+  const view = assetViewOf(input);
   return {
     id: input.id ?? newId('ast'),
     kind: input.kind ?? inferAssetKind(uri, input.mediaType ?? ''),
     uri,
     label: input.label ?? (uri.split('/').pop() ?? 'asset'),
-    angle: Number(input.angle ?? 0),
-    distance: Number(input.distance ?? defaults.radius),
-    width: Number(input.width ?? 0),
-    height: Number(input.height ?? 0),
-    source: input.source === 'agent' ? 'agent' : 'user',
+    // §5 nests presentation under `view`; this board stores the same four numbers flat. Both
+    // spellings are read, and `view` wins — see `nudelblase/model.ts#assetViewOf`.
+    // The board's default placement is on the ring at the bubble's radius, so an asset that
+    // says nothing about distance lands there rather than at the centre.
+    ...view,
+    distance: view.distance || defaults.radius,
+    // Anything that is not the agent's came from this board — the holder (`PROTOCOL.md` §5).
+    // A legacy `user` reads the same way, so an older document opens unchanged.
+    source: input.source === 'agent' ? 'agent' : 'holder',
     createdAt: input.createdAt ?? new Date().toISOString(),
     ...(input.note ? { note: input.note } : {}),
     ...(input.mediaType ? { mediaType: input.mediaType } : {}),
     ...(typeof input.bytes === 'number' ? { bytes: input.bytes } : {}),
+    ...(typeof input.sha256 === 'string' ? { sha256: input.sha256 } : {}),
     // A scale of 1 is the default and is left off, so an asset that never grows beyond its
     // base size carries no key saying so — the document stays as small as its meaning.
     ...(input.scale && normalizeAssetScale(input.scale) !== 1
@@ -201,6 +210,55 @@ export function normalizeAsset(input: LegacyAsset): Asset {
 export function stampVersion(version: unknown): string {
   const text = String(version ?? '').trim();
   return text || PROTOCOL_VERSION_STRING;
+}
+
+/**
+ * The agent's own `state` block, made renderable without inventing anything.
+ *
+ * This is the one member the board normalises and never authors: `state` is agent-owned
+ * (`PROTOCOL.md` §2), so there is no default phase to supply — a missing report must stay
+ * missing rather than becoming a board-supplied `idle` the agent would read back. The
+ * normaliser only makes a present block safe to draw: an unreadable phase falls to
+ * `unknown`, which is exactly what "the agent has not reported a phase" means.
+ */
+export function normalizeState(input: Partial<NudelblaseState> | undefined): NudelblaseState {
+  const phase = input?.phase;
+  return {
+    phase: phase === 'idle' || phase === 'working' || phase === 'error' ? phase : 'unknown',
+    ...(typeof input?.since === 'string' ? { since: input.since } : {}),
+    ...(typeof input?.detail === 'string' ? { detail: input.detail } : {}),
+  };
+}
+
+/**
+ * A request off disk, as the protocol defines it (§6).
+ *
+ * Read leniently, like every other boundary: a request missing a part is filled to a
+ * workable one rather than dropped, because dropping it would leave an agent waiting for
+ * something the holder silently threw away. `kind` and `state` fall back to the protocol's
+ * starting point — a `fetch` the holder has not acted on yet.
+ *
+ * An *id* is the one thing that cannot be defaulted: it is the merge key, so a request
+ * without one is discarded rather than given a fresh id on every load.
+ */
+export function normalizeRequest(input: Partial<NudelblaseRequest>): NudelblaseRequest | null {
+  const id = typeof input?.id === 'string' ? input.id.trim() : '';
+  if (!id) return null;
+
+  const kind = input.kind === 'branch' ? 'branch' : 'fetch';
+  const state =
+    input.state === 'fulfilled' || input.state === 'refused' || input.state === 'unreachable'
+      ? input.state
+      : 'requested';
+
+  return {
+    id,
+    kind,
+    state,
+    ...(typeof input.why === 'string' ? { why: input.why } : {}),
+    ...(typeof input.uri === 'string' ? { uri: input.uri } : {}),
+    ...(typeof input.detail === 'string' ? { detail: input.detail } : {}),
+  };
 }
 
 export function normalizeBubble(input: LegacyBubble): Bubble {
@@ -226,6 +284,14 @@ export function normalizeBubble(input: LegacyBubble): Bubble {
       })),
     },
     assets: Array.isArray(input.assets) ? input.assets.map(normalizeAsset) : [],
+    // The agent's own report, carried through untouched: the holder never writes it, so
+    // there is nothing here to default — absent means no agent has said anything yet.
+    ...(input.state ? { state: normalizeState(input.state) } : {}),
+    // Absent rather than an empty array, so a board where nothing has been asked carries no
+    // `requests` key at all — the same rule `mergeReply` keeps (`nudelblase/exchange.ts`).
+    ...(Array.isArray(input.requests) && input.requests.length > 0
+      ? { requests: input.requests.map(normalizeRequest).filter((request): request is NudelblaseRequest => Boolean(request)) }
+      : {}),
     config: {
       ...defaultBubbleConfig(),
       ...withoutMigratedKeys(input.config as Partial<BubbleConfig> | undefined),
