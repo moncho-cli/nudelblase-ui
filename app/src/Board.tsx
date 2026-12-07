@@ -6,6 +6,7 @@ import { LooseAssetView } from './board/LooseAssetView.tsx';
 import { BubbleView, type BubbleHandlers } from './board/BubbleView.tsx';
 import { fitCamera, focusCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from './board/camera.ts';
 import { boardBounds, bubbleAt, bubbleBounds, screenToBoard, viewportBounds } from './board/geometry.ts';
+import { assetBytes } from './board/assetFetch.ts';
 import { createAsset, newId } from './board/factory.ts';
 import { loadAgentTokenIds } from './board/agentTokenStore.ts';
 import type { CreateBubbleInput } from './board/factory.ts';
@@ -21,20 +22,44 @@ import type { Asset, AssetScale, Bubble } from './board/model.ts';
 /**
  * Save an asset's bytes to the user's machine.
  *
- * A download is a navigation, not a fetch: pointing an anchor at the asset and
- * clicking it hands the bytes to the browser's own download machinery, which already
- * knows about the file name, the media type, cross-origin rules and cancellation.
- * Fetching the bytes first would mean holding the whole file in memory and rebuilding
- * every one of those decisions by hand.
+ * The bytes come from the asset's **own** store, not from a URL the browser is pointed at. A
+ * download is the one action that must not depend on where the bytes happen to live: an anchor
+ * pointed at `asset.uri` resolves a relative URI against *this page's* origin, so a board asking
+ * for `christmas-shopping-list.txt` fetched `http://board:34001/christmas-shopping-list.txt` —
+ * the single-page app's fallback, i.e. an HTML shell saved under a `.txt` name. That is the
+ * "file not found" page, and it is the board answering a question only the agent can answer.
+ *
+ * So the same cached bytes the tile draws are what is saved: `assetBytes` resolves the URI
+ * against the serving peer's origin (§5), spends the §9 credential when there is one, verifies
+ * the §5.3 digest, and hands back what it has — fetching from the agent only on a miss. A
+ * download and the tile therefore agree by construction, and a digest that changed since the
+ * last look is a miss that re-fetches rather than a stale file under a fresh name.
+ *
+ * The blob is written through the anchor's `download` attribute, so the browser's own save
+ * machinery still owns the naming, the media type and cancellation — what changed is only where
+ * the bytes came from.
  */
-export function downloadAsset(asset: Asset): void {
-  const anchor = document.createElement('a');
-  anchor.href = asset.uri;
-  anchor.download = asset.label || 'asset';
-  anchor.rel = 'noopener';
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
+export async function downloadAsset(asset: Asset, bubble: Bubble, token?: string): Promise<boolean> {
+  const entry = await assetBytes(asset, bubble, token);
+  // No bytes, no file: saving the shell that a failed fetch would produce is worse than saying
+  // nothing, because a file that exists looks like a file that worked.
+  if (!entry) return false;
+
+  const url = URL.createObjectURL(entry.blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = entry.name || asset.label || 'asset';
+    anchor.rel = 'noopener';
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    // The click is synchronous and the browser has taken a reference to the blob by the time it
+    // returns, so revoking here frees the copy rather than cancelling the save.
+    URL.revokeObjectURL(url);
+  }
+  return true;
 }
 
 /**
@@ -410,11 +435,13 @@ export function Board() {
           anchor={anchor}
           onScale={(scale) => assetHandlers.scale(bubble.id, asset.id, scale)}
           onRemove={() => assetHandlers.remove(bubble.id, asset.id)}
-          onDownload={() => downloadAsset(asset)}
+          onDownload={() =>
+            downloadAsset(asset, bubble, controller.agentTokens[bubble.id] ?? controller.agentTokens.env)
+          }
           onClose={() => setSelectedAssetId(null)}
         />
       ),
-      [assetHandlers],
+      [assetHandlers, controller.agentTokens],
     );
 
   const bubbleHandlers = useMemo<BubbleHandlers>(

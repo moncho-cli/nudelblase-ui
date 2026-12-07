@@ -20,6 +20,7 @@ import {
   validateAssets,
   validateNudelblase,
   validateOneMessage,
+  validateProtocolConfig,
   validateReply,
 } from '../nudelblase/validate.ts';
 
@@ -99,13 +100,16 @@ describe('validate: a whole nudelblase', () => {
   it('refuses a foreign major, and accepts a higher minor of its own', () => {
     const foreign = validateNudelblase({ ...nudelblase(), version: '2.0.0' }, PROTOCOL_VERSION);
     assert.equal(foreign.ok, false);
-    assert.match(errorsOf(foreign)[0].message, /major 2 cannot be worked on/);
+    assert.match(errorsOf(foreign)[0].message, /version 2\.0\.0/);
 
-    // A minor bump is additive, so an older implementation keeps working.
-    const ahead = validateNudelblase({ ...nudelblase(), version: '1.7.3' }, PROTOCOL_VERSION);
+    // Pre-1.0 a patch bump is the additive one; a minor bump is breaking (PROTOCOL.md section 10),
+    // which is the case that makes this differ from a bare major compare.
+    const ahead = validateNudelblase({ ...nudelblase(), version: '0.1.9' }, PROTOCOL_VERSION);
     assert.equal(ahead.ok, true, describeResult(ahead));
-  });
 
+    const breaking = validateNudelblase({ ...nudelblase(), version: '0.2.0' }, PROTOCOL_VERSION);
+    assert.equal(breaking.ok, false, 'a pre-1.0 minor bump may break a peer');
+  });
   it('requires a numeric position, since a nudelblase is positioned', () => {
     const result = validateNudelblase({ ...nudelblase(), x: 'left', y: Number.NaN });
     assert.equal(result.ok, false);
@@ -138,7 +142,7 @@ describe('validate: a whole nudelblase', () => {
     const result = validateNudelblase(
       nudelblase({
         assets: [
-          { id: 'a1', uri: 'http://localhost:9001/ok.svg', label: 'ok' },
+          { id: 'a1', uri: 'https://cdn.example/ok.svg', label: 'ok' },
           { id: 'a2', uri: '', label: 'missing uri' },
         ],
       }),
@@ -151,8 +155,8 @@ describe('validate: a whole nudelblase', () => {
     const result = validateNudelblase(
       nudelblase({
         assets: [
-          { id: 'same', uri: 'http://localhost:9001/a.svg', label: 'a' },
-          { id: 'same', uri: 'http://localhost:9001/b.svg', label: 'b' },
+          { id: 'same', uri: 'https://cdn.example/a.svg', label: 'a' },
+          { id: 'same', uri: 'https://cdn.example/b.svg', label: 'b' },
         ],
       }),
     );
@@ -273,6 +277,43 @@ describe('validate: assets and messages on their own', () => {
 
   it('accepts a relative URI, which the protocol resolves against the serving peer', () => {
     assert.deepEqual(validateAsset({ id: 'a', uri: '/content/up_1/chart.svg' }, 'asset'), []);
+  });
+
+  it('warns on a localhost URI, which resolves to the reader and not the serving peer', () => {
+    // §11 names this warning and §5 calls localhost "a trap": the agent publishes an address
+    // that is true on its own host and false everywhere else, so the asset is unreachable for
+    // a reason the URI does not reveal. It stays legal — hence a warning rather than an error.
+    for (const uri of ['http://localhost:9001/a.svg', 'http://127.0.0.1/a.svg', 'https://[::1]/a.svg']) {
+      const issues = validateAsset({ id: 'a', uri }, 'asset');
+      assert.equal(issues.length, 1, `${uri} must be flagged once`);
+      assert.equal(issues[0].severity, 'warning');
+      assert.match(issues[0].message, /localhost/);
+    }
+
+    // A host that merely contains the word is not loopback, so it must not be caught.
+    assert.deepEqual(validateAsset({ id: 'a', uri: 'https://localhost.example/a.svg' }, 'asset'), []);
+  });
+
+  it('warns on a large inline data: URI, which travels in the document on every poll', () => {
+    const small = `data:image/png;base64,${'A'.repeat(64)}`;
+    assert.deepEqual(validateAsset({ id: 'a', uri: small }, 'asset'), [], 'a small inline asset is a convenience');
+
+    const large = `data:image/png;base64,${'A'.repeat(8192)}`;
+    const issues = validateAsset({ id: 'a', uri: large }, 'asset');
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0].severity, 'warning');
+    assert.match(issues[0].message, /every poll/);
+  });
+
+  it('warns on a config key no side claims, but never on a view key', () => {
+    // A view MAY put anything in config (§1.2), so the keys this view itself declares are
+    // legitimate and must not be flagged; only a key neither side declares is a stray.
+    assert.deepEqual(validateProtocolConfig({ agentUri: 'http://x/api', radius: 8, layout: 'rows' }), []);
+
+    const issues = validateProtocolConfig({ agentUri: 'http://x/api', agnetUri: 'http://x/api' });
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0].severity, 'warning');
+    assert.equal(issues[0].path, 'config.agnetUri');
   });
 
   it('agrees with the realm on what a URI looks like', () => {

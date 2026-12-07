@@ -52,9 +52,11 @@ describe('agent skill: the manifest', () => {
       await readFile(new URL('../nudelblase/skill/manifest.json', import.meta.url), 'utf8'),
     );
     assert.equal(manifest.metadata.protocolVersion, PROTOCOL_VERSION_STRING);
-    assert.equal(manifest.protocol.major, 1);
+    assert.equal(manifest.protocol.major, 0);
     assert.equal(manifest.protocol.nodeType, 'group');
-    assert.match(manifest.protocol.accepts, /^>=1\.1\.0 <2\.0\.0$/);
+    // Pre-1.0 the minor is part of the contract (PROTOCOL.md section 10), so the range is
+    // pinned to this minor rather than to a whole major.
+    assert.match(manifest.protocol.accepts, /^>=0\.1\.0 <0\.2\.0$/);
   });
 
   it('points at the realm for every rule rather than restating it', async () => {

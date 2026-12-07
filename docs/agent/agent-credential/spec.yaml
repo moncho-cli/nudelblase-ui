@@ -24,6 +24,14 @@ code:
   - app/src/board/assetFetch.ts#resolveAssetUrl
   - app/src/board/assetFetch.ts#assetNeedsCredential
   - app/src/board/assetFetch.ts#useAssetBytes
+  - app/src/board/assetFetch.ts#assetBytes
+  - app/src/board/assetFetch.ts#assetBlobUrl
+  - app/src/board/assetCache.ts#cacheKeyFor
+  - app/src/board/assetCache.ts#byteSource
+  - app/src/board/assetCache.ts#cachedBytes
+  - app/src/board/assetCache.ts#browserCache
+  - app/src/board/assetCache.ts#memoryCache
+  - app/src/board/assetCache.ts#ByteCache
 tests:
   - tests/agent-credential.test.mjs#lets the dev hatch excuse an insecure hop, while still refusing by default
   - tests/agent-credential.test.mjs#stores a token and removes it when the value is blank
@@ -43,3 +51,7 @@ tests:
   - tests/agent-roundtrip.test.mjs#resolves a relative agent URI against the agent, not the board
   - tests/agent-roundtrip.test.mjs#resolves a relative holder URI against the board, and leaves an absolute one alone
   - tests/agent-roundtrip.test.mjs#spends the credential only on an agent asset that has a token
+  - tests/agent-roundtrip.test.mjs#keys cached bytes by the digest, so a changed digest is a miss rather than a stale hit
+  - tests/agent-roundtrip.test.mjs#falls back to the URL when there is no digest, and refuses to cache an unaddressable asset
+  - tests/agent-roundtrip.test.mjs#fetches an agent asset once, then serves the cached bytes
+  - tests/agent-roundtrip.test.mjs#reports unreachable rather than drawing bytes that fail their own digest

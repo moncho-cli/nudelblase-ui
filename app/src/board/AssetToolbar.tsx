@@ -19,15 +19,15 @@ import type { Asset, AssetScale, Bubble } from './model.ts';
 export interface AssetToolbarHandlers {
   /** Remove this asset from its Bubble. */
   remove: (bubbleId: string, assetId: string) => void;
-  /** Save the asset's bytes to the user's machine. */
-  onDownload: (asset: Asset) => void;
+    /** Save the asset's bytes to the user's machine. Resolves false when there are none. */
+    onDownload: (asset: Asset) => Promise<boolean>;
 }
 
 interface AssetToolbarProps {
   asset: Asset;
   bubble: Bubble;
   onRemove: () => void;
-  onDownload: () => void;
+    onDownload: () => Promise<boolean>;
   /** Dismiss the panel without touching the asset. */
   onClose: () => void;
   /**
@@ -169,21 +169,21 @@ export function AssetToolbar({
         ))}
       </div>
 
-      <div className="asset-panel__actions">
-        <button
-          type="button"
-          onClick={() => {
-            setStatus('working');
-            try {
-              onDownload();
-              setStatus('idle');
-            } catch {
-              setStatus('failed');
-            }
-          }}
-        >
-          download
-        </button>
+        <div className="asset-panel__actions">
+          <button
+            type="button"
+            onClick={() => {
+              // A fetch is not instantaneous, and its failure is not a throw: the panel has to
+              // wait for the answer, which is why this is `async` and not a `try`/`catch` around
+              // a synchronous call — that shape would report success for every download.
+              setStatus('working');
+              void onDownload()
+                .then((saved) => setStatus(saved ? 'idle' : 'failed'))
+                .catch(() => setStatus('failed'));
+            }}
+          >
+            download
+          </button>
 
         <button type="button" className="asset-panel__danger" onClick={onRemove}>
           remove

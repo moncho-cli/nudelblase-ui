@@ -122,6 +122,31 @@ A `401` or an unreachable route is `unreachable`, per §5.2 — never drawn as p
 `app/src/board/AssetView.tsx#AssetView`'s badge, now raised by the fetch's own failure as well
 as by the media's.
 
+## Fetched once, and fetched again only when the bytes changed
+
+§5.3 makes a `sha256:` URI **a name and a cache key**, so the board keeps the bytes it fetched
+rather than pulling them on every poll. `app/src/board/assetCache.ts#cacheKeyFor` is the whole
+of that rule: the key is the digest when the document names one, and the resolved URL otherwise.
+A producer that republishes the file names a new digest, which is a key nobody has stored,
+which is a miss, which is a fetch — so the stale-vs-fresh decision is made by looking up a key
+rather than by a comparison someone has to remember to write. `assetBytes` computes the wanted
+key from the document **as it is now**, which is what keeps that true.
+
+`app/src/board/assetCache.ts#byteSource` is the same rule as a pure function, so "a changed
+digest does not get the old bytes" is proved with no network, no disk and no DOM. The store
+itself is the browser's IndexedDB — a React state field would die on the next tick of a polling
+board — and `assetCache.ts#memoryCache` is the fallback for a platform without one, which keeps
+the rules identical and loses only persistence.
+
+Bytes that fail their own digest are **never** cached, which is the one thing that must not be
+bent: a blob written under a digest it does not hash to would be served as that asset for ever.
+
+The **download** uses the same path. `app/src/Board.tsx#downloadAsset` saves the cached bytes
+rather than pointing an anchor at `asset.uri`: a relative URI resolved against the board's own
+origin, so the board saved its own single-page-app shell under the asset's name — the "file not
+found" page. A digest that changed since the last look is a miss here too, so the file a user
+saves is the one the document currently names.
+
 ## Proven by
 
 `tests/agent-credential.test.mjs` — the store's none-versus-set rule, the safe-hop decision on

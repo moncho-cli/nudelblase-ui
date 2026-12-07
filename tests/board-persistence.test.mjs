@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { describe, it, after } from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { isSaveableChange, loadGrantsWrite } from '../app/src/board/autosave.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -142,5 +143,30 @@ describe('board persistence', () => {
     } finally {
       await new Promise((ready) => server.close(ready));
     }
+  });
+
+  /**
+   * The autosave's licence to write.
+   *
+   * The autosave PUTs the *whole* document, so writing at the wrong moment replaces the
+   * user's board with whatever is in memory. After a failed load that is the empty
+   * starting board, which is how `data/board.json` once came back empty: a stored `1.2.0`
+   * nudelblase met a build that had become `0.1.0`, the load was refused, and the next
+   * edit saved the blank over the good file. The rule is pure, so it is proved here.
+   */
+  it('grants the autosave a write only after the stored document was read', () => {
+    assert.equal(loadGrantsWrite('loaded'), true, 'a read document may be written back');
+    // Both denials exist for one reason: what is in memory is not the user's document, so
+    // saving it is a loss dressed as a save. Refusing to write is recoverable — the board
+    // stays on screen and the error is shown — while overwriting is not.
+    assert.equal(loadGrantsWrite('refused'), false, 'a refused load must never be overwritten');
+    assert.equal(loadGrantsWrite('pending'), false, 'nothing is known yet, so nothing is overwritten');
+  });
+
+  it('skips the render that follows a load, and a board that did not move', () => {
+    const board = { version: 1, objects: [] };
+    assert.equal(isSaveableChange(null, board), false, 'seeding the baseline is not a change');
+    assert.equal(isSaveableChange(board, board), false, 'the same reference says nothing moved');
+    assert.equal(isSaveableChange(board, { ...board }), true, 'a new document is a change to save');
   });
 });

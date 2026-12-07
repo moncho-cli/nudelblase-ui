@@ -7,6 +7,7 @@
  * here rather than in the browser.
  */
 import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
@@ -16,7 +17,8 @@ import { agentEndpoint, mergeAgentReply, pingAgent } from '../app/src/board/merg
 import { SESSION_HEADER } from '../nudelblase/protocol.ts';
 import { boardReducer } from '../app/src/board/store.ts';
 import { normalizeBoard, normalizeAsset } from '../app/src/board/factory.ts';
-import { resolveAssetUrl, assetNeedsCredential } from '../app/src/board/assetFetch.ts';
+import { resolveAssetUrl, assetNeedsCredential, assetBytes } from '../app/src/board/assetFetch.ts';
+import { byteSource, cacheKeyFor, memoryCache } from '../app/src/board/assetCache.ts';
 import { activityLabel, activityLevel } from '../app/src/board/activity.ts';
 import { drawableKind } from '../app/src/board/model.ts';
 import { declaredDigest, digestOfUri, isDigestUri, isSha256Hex, verifySha256 } from '../nudelblase/digest.ts';
@@ -435,8 +437,107 @@ describe('polling stability', () => {
     assert.deepEqual(roles, ['user', 'agent', 'user', 'agent']);
   });
 
+  it('keys cached bytes by the digest, so a changed digest is a miss rather than a stale hit', () => {
+    // The property the whole cache rests on: the key comes from the document as it is *now*.
+    // A producer that republished the file names a new digest, which is a key nobody stored,
+    // which is a re-fetch — no comparison of bytes is needed for the right thing to happen.
+    const before = { uri: `sha256:${'a'.repeat(64)}` };
+    const after = { uri: `sha256:${'b'.repeat(64)}` };
+
+    const stored = { key: cacheKeyFor(before, 'http://agent.test/asset/a1') };
+    assert.equal(cacheKeyFor(before, 'http://agent.test/asset/a1'), `sha256:${'a'.repeat(64)}`);
+
+    assert.equal(byteSource(before, 'http://agent.test/asset/a1', stored), 'cache', 'the same digest is a hit');
+    assert.equal(byteSource(after, 'http://agent.test/asset/a1', stored), 'fetch', 'a new digest re-fetches');
+  });
+
+  it('falls back to the URL when there is no digest, and refuses to cache an unaddressable asset', () => {
+    const plain = { uri: 'chart.svg' };
+    assert.equal(cacheKeyFor(plain, 'http://agent.test/chart.svg'), 'url:http://agent.test/chart.svg');
+    // No digest and nothing to resolve: filing bytes under an empty key would let one
+    // unaddressable asset answer for every other one, so there is no key at all.
+    assert.equal(cacheKeyFor({ uri: 'chart.svg' }, ''), '');
+    assert.equal(byteSource({ uri: 'chart.svg' }, '', null), 'none');
+  });
+
+  it('fetches an agent asset once, then serves the cached bytes', async () => {
+    // Real digests, because §5.3 makes the fetch verify them: an invented one is not a lax
+    // fixture, it is a digest the bytes genuinely fail, and the asset comes back unreachable.
+    const first = '7f17932d48936fc66e5d26fe3dc2067b663274105ed14149a51371af7a053d93';
+    const second = 'aeca78f3b61f105e82f938e27a61ce72c04d78e1bf0164c3e322e811d343aafd';
+    const asset = { id: 'christmas-shopping-list', kind: 'document', uri: `sha256:${first}`, source: 'agent' };
+    const bubble = createBubble({ x: 0, y: 0 });
+    bubble.config.agentUri = 'http://agent.test/api/agent';
+
+    let calls = 0;
+    const bytes = new TextEncoder().encode('turkey, sprouts, brandy');
+    const fetcher = async (url) => {
+      calls += 1;
+      assert.equal(url, 'http://agent.test/asset/christmas-shopping-list', 'the byte route is the peer origin plus /asset/:id');
+      return new Response(bytes, { status: 200, headers: { 'content-type': 'text/plain' } });
+    };
+
+    const cache = memoryCache();
+    const had = await assetBytes(asset, bubble, undefined, { cache, fetcher });
+    assert.ok(had, 'the bytes must be had');
+    assert.equal(calls, 1);
+    assert.equal(await had.blob.text(), 'turkey, sprouts, brandy');
+
+    // A second read — the next render, another tile, a download — must not go to the network.
+    const again = await assetBytes(asset, bubble, undefined, { cache, fetcher });
+    assert.ok(again);
+    assert.equal(calls, 1, 'the second read is served from the cache');
+
+    // The same asset republished under a new digest is a different key, so it re-fetches.
+    const republished = { ...asset, uri: `sha256:${second}` };
+    const third = await assetBytes(republished, bubble, undefined, {
+      cache,
+      fetcher: async () => {
+        calls += 1;
+        return new Response(new TextEncoder().encode('a different list'), { status: 200, headers: { 'content-type': 'text/plain' } });
+      },
+    });
+    assert.ok(third);
+    assert.equal(calls, 2, 'a changed digest must re-fetch from the agent');
+    assert.equal(await third.blob.text(), 'a different list');
+  });
+
+  it('reports unreachable rather than drawing bytes that fail their own digest', async () => {
+    // §5.3: bytes that do not hash to what the document names MUST NOT be drawn. The cache is
+    // not exempt — an unverified blob written there would be served as the asset for ever.
+    const asset = { id: 'a1', kind: 'image', uri: `sha256:${'e'.repeat(64)}`, source: 'agent' };
+    const bubble = createBubble({ x: 0, y: 0 });
+    bubble.config.agentUri = 'http://agent.test/api/agent';
+
+    const cache = memoryCache();
+    const got = await assetBytes(asset, bubble, undefined, {
+      cache,
+      fetcher: async () => new Response('not the bytes the digest names', { status: 200 }),
+    });
+
+    assert.equal(got, null, 'a digest mismatch is unreachable, not a hit');
+    assert.equal(await cache.get(`sha256:${'e'.repeat(64)}`), undefined, 'unverified bytes are never cached');
+  });
+
   it('keeps agent defaults sane', () => {
     assert.equal(DEFAULT_PROTOCOL_CONFIG.autoPoll, true);
     assert.ok(DEFAULT_PROTOCOL_CONFIG.pollMs >= 250, 'polling faster than 4Hz is abusive');
+  });
+
+  it('never hands a raw asset uri to a media element, in any view', async () => {
+    // The bug this guards is silent rather than loud: a relative `uri` on a media element is
+    // resolved by the *browser* against the board's own origin, so an agent's `chart.svg` is
+    // asked of the board and the SPA shell comes back looking like a broken image. Both views
+    // must go through `assetFetch.ts`, which resolves against the serving peer and verifies a
+    // digest — so the rule is that no view reads `uri` for a `src` at all.
+    const dir = 'app/src/board';
+    const names = (await readdir(dir)).filter((name) => name.endsWith('.tsx'));
+    const offenders = [];
+    for (const name of names) {
+      const source = await readFile(`${dir}/${name}`, 'utf8');
+      if (/\b(src|href)=\{[^}]*\.uri\}/.test(source)) offenders.push(name);
+    }
+
+    assert.deepEqual(offenders, [], 'a media element must be given a resolved URL, never `asset.uri`');
   });
 });

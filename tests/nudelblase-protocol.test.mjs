@@ -85,11 +85,23 @@ describe('protocol version', () => {
     }
   });
 
-  it('decides compatibility on the major, so an additive bump still works', () => {
-    assert.equal(isCompatible('1.0.0'), true);
-    assert.equal(isCompatible('1.9.4'), true, 'a minor or patch bump is additive');
-    assert.equal(isCompatible('2.0.0'), false, 'a major bump is breaking');
-    assert.equal(isCompatible('0.1.0'), false);
+  it('decides compatibility on the major alone once past 1.0, so an additive bump still works', () => {
+    const at1 = parseVersion('1.3.0');
+    assert.equal(isCompatible('1.0.0', at1), true);
+    assert.equal(isCompatible('1.9.4', at1), true, 'a minor or patch bump is additive');
+    assert.equal(isCompatible('2.0.0', at1), false, 'a major bump is breaking');
+    assert.equal(isCompatible('0.1.0', at1), false, 'a pre-1.0 peer is not this protocol');
+  });
+
+  it('decides compatibility on major.minor while the major is 0, since nothing is frozen', () => {
+    // section 10: pre-1.0 a minor bump MAY break a peer, so major.minor is the contract.
+    // Comparing majors alone would accept 0.2.0 as if it were this build's 0.1.0 — the
+    // guess the version field exists to prevent. Only a patch bump is additive.
+    const at01 = parseVersion('0.1.0');
+    assert.equal(isCompatible('0.1.0', at01), true);
+    assert.equal(isCompatible('0.1.7', at01), true, 'a patch bump is additive');
+    assert.equal(isCompatible('0.2.0', at01), false, 'a pre-1.0 minor bump is breaking');
+    assert.equal(isCompatible('1.0.0', at01), false, 'a major bump is breaking');
   });
 
   it('refuses an unreadable version rather than guessing at its shape', () => {
@@ -106,18 +118,19 @@ describe('protocol version', () => {
 
   it('accepts a document that predates versioning, so it can be stamped on arrival', () => {
     // Refusing an unversioned document would make every older copy unusable; the
-    // holder stamps the current version on when it normalises. A foreign major,
-    // by contrast, may have changed shape in a way this build would misread.
+    // holder stamps the current version on when it normalises. A version it cannot
+    // work with, by contrast, may have changed shape in a way this build would misread.
     assert.deepEqual(acceptableVersion(''), { ok: true, reason: null });
     assert.deepEqual(acceptableVersion(undefined), { ok: true, reason: null });
-    assert.equal(acceptableVersion('1.4.2').ok, true, 'a minor ahead is additive');
+    assert.equal(acceptableVersion('0.1.4').ok, true, 'a patch ahead is additive');
 
-    const foreign = acceptableVersion('2.0.0');
-    assert.equal(foreign.ok, false, 'a foreign major must be refused');
-    // The reason names the *peer's* major, which is what tells a reader which side
-    // to move; the versions are interpolated, so nothing here hardcodes a release.
-    assert.match(foreign.reason, /major 1/, 'names the peer major it speaks');
-    assert.match(foreign.reason, /2\.0\.0/, 'names the version that was refused');
+    const foreign = acceptableVersion('0.2.0');
+    assert.equal(foreign.ok, false, 'a pre-1.0 minor bump must be refused');
+    assert.match(foreign.reason, /0\.2\.0/, 'names the version that was refused');
+    // The reason names what was compared, not just this build's number: while the major is
+    // `0` the refusal is on `major.minor`, so a reader is not sent looking at the major,
+    // which both sides share. Both versions are interpolated, so nothing hardcodes a release.
+    assert.match(foreign.reason, /major\.minor/, 'names the scale it compared on');
     assert.match(foreign.reason, new RegExp(PROTOCOL_VERSION_STRING.replace(/\./g, '\\.')));
   });
 

@@ -29,14 +29,17 @@
 import {
   ASSET_SCALES,
   PROTOCOL_CONFIG_KEYS,
+  VIEW_CONFIG_KEYS,
   inferAssetKind,
   type Asset,
   type ConversationMessage,
   type Nudelblase,
+  type NudelblaseConfig,
   type ProtocolVersion,
+  type ViewConfig,
 } from './model.ts';
 import { REPLY_RESERVED_CONFIG_KEYS, type ReplyPatch } from './exchange.ts';
-import { parseVersion, PROTOCOL_VERSION_STRING } from './protocol.ts';
+import { describeIncompatibility, isCompatible, parseVersion, PROTOCOL_VERSION_STRING } from './protocol.ts';
 import { digestOfUri, isDigestUri, isSha256Hex } from './digest.ts';
 
 /** One concrete defect, located and explained. */
@@ -103,8 +106,40 @@ function checkUri(uri: unknown, path: string, issues: ValidationIssue[]): void {
       severity: 'warning',
     });
   }
+
+  // §5: "`localhost` is a trap and SHOULD NOT be used" — it resolves to the *reader's* host,
+  // which is rarely the serving peer's. An agent in a container is the case this exists for: it
+  // publishes `localhost:32456`, the board resolves it against its own machine, and the asset is
+  // unreachable for a reason the URI does not reveal. A warning rather than an error, because a
+  // loopback URI is legal and simply wrong for a peer that is not on the same host.
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(uri)) {
+    issues.push({
+      path,
+      message: 'a `localhost` URI resolves to the reader\'s host, not the serving peer\'s',
+      severity: 'warning',
+    });
+  }
+
+  // §5.3's rationale, made checkable: inline bytes are the one route that travels in the
+  // document, and the document is POSTed in full on every poll. A large one is not wrong — it
+  // is legal and the merge stays idempotent — but it is re-sent every interval, which is the
+  // cost masking exists to remove. A warning, so a peer that has no byte route is not refused.
+  if (/^data:/i.test(uri) && uri.length > LARGE_INLINE_URI_CHARS) {
+    issues.push({
+      path,
+      message: `an inline \`data:\` URI of ${uri.length} characters travels in the document on every poll (§5.3)`,
+      severity: 'warning',
+    });
+  }
 }
 
+/**
+ * Where an inline `data:` URI stops being a convenience and starts being a payload.
+ *
+ * Not a limit the protocol sets — §5 fixes no size — but the point past which a reader should
+ * be told, since §5.3 exists precisely because such bytes are re-sent on every poll.
+ */
+const LARGE_INLINE_URI_CHARS = 4096;
 /**
  * Validate one asset.
  *
@@ -399,6 +434,20 @@ export function validateProtocolConfig(config: unknown, path = 'config'): Valida
     }
   }
 
+  // §11 lists a non-protocol key as a warning rather than a refusal, and §1.2 is why: a view
+  // MAY put anything it likes in `config`, so the keys this board itself writes (`radius`,
+  // `layout`, …) are legitimate and must not be flagged. What is left is a key no side claims —
+  // usually a typo, or a key an agent invented, and either way worth naming once.
+  for (const key of Object.keys(config)) {
+    if (PROTOCOL_CONFIG_KEYS.includes(key as keyof NudelblaseConfig)) continue;
+    if (VIEW_CONFIG_KEYS.includes(key as keyof ViewConfig)) continue;
+    issues.push({
+      path: `${path}.${key}`,
+      message: `\`${key}\` is neither a protocol key nor a view key`,
+      severity: 'warning',
+    });
+  }
+
   return issues;
 }
 
@@ -431,16 +480,18 @@ export function validateNudelblase(input: unknown, against?: ProtocolVersion): V
       severity: 'error',
     });
   } else {
-    const expected = against?.major;
-    if (expected !== undefined && parsed.major !== expected) {
+    // The comparison routes through the protocol's own rule rather than a bare major compare,
+    // so the pre-1.0 `major.minor` contract (PROTOCOL.md section 10) holds here too: while the
+    // major is 0 a minor bump MAY break a peer, and a validator that waved `0.2.0` through
+    // would accept a shape this build may misread.
+    if (against !== undefined && !isCompatible(String(candidate.version), against)) {
       issues.push({
         path: 'version',
-        message: `major ${parsed.major} cannot be worked on by an implementation speaking major ${expected}`,
+        message: describeIncompatibility(String(candidate.version)),
         severity: 'error',
       });
     }
   }
-
   for (const key of ['x', 'y']) {
     if (!isFiniteNumber(candidate[key])) {
       issues.push({ path: key, message: `\`${key}\` must be a finite number`, severity: 'error' });

@@ -1,7 +1,7 @@
 {
   "name": "nudelblase",
   "private": true,
-  "version": "1.2.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "nudelblase: a protocol for handing a small unit of work to an agent and getting it back changed, plus the blackboard that renders them as bubbles. See PROTOCOL.md.",
   "scripts": {

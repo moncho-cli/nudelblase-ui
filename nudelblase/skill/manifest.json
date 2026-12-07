@@ -6,11 +6,11 @@
   "metadata": {
     "version": "1.0.0",
     "protocol": "nudelblase",
-      "protocolVersion": "1.2.0"
+      "protocolVersion": "0.1.0"
   },
   "protocol": {
-    "accepts": ">=1.1.0 <2.0.0",
-    "major": 1,
+    "accepts": ">=0.1.0 <0.2.0",
+    "major": 0,
     "nodeType": "group"
   },
   "exchange": {

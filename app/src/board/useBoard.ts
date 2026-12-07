@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 
 import { normalizeBoard } from './factory.ts';
 import { loadAgentTokens } from './agentTokenStore.ts';
+import { isSaveableChange, loadGrantsWrite } from './autosave.ts';
 import { acceptableVersion } from '../../../nudelblase/protocol.ts';
 import { lodFor, type Board } from './model.ts';
 import { boardReducer, type BoardAction, type BoardState } from './store.ts';
@@ -99,7 +100,7 @@ export function useBoard(): BoardController {
   const boardRef = useRef<Board>(state.board);
   boardRef.current = state.board;
 
-  const loadedRef = useRef(false);
+  const loadedRef = useRef<boolean>(loadGrantsWrite('pending'));
 
   // What the server says a new Bubble should be born as: whether the demo is served, which
   // agent URL to point at, and whether a board-wide token is set. Read once, beside the board
@@ -149,13 +150,20 @@ export function useBoard(): BoardController {
           if (!verdict.ok) throw new Error(verdict.reason ?? 'incompatible nudelblase');
         }
         const board = loaded;
-        loadedRef.current = true;
+        loadedRef.current = loadGrantsWrite('loaded');
       dispatch({ type: 'replace', board });
       setStatus('ready');
     } catch (cause) {
-      // A board that will not load is still usable: you keep working locally
-      // and the autosave below re-establishes the server copy on the next edit.
-      loadedRef.current = true;
+      // A board that will not load is **not** replaced. Arming the autosave here would PUT
+      // whatever is in memory over the stored document — and after a failed load what is in
+      // memory is the empty starting board, because nothing was read. So one refused document
+      // plus one later edit destroyed the good one: this is the path that emptied
+      // `data/board.json` when a stored `1.2.0` nudelblase met a build that had become `0.1.0`.
+      //
+      // Leaving the flag false is the safe direction and not a mute cell: the error is shown,
+      // and the board is still usable locally — it simply does not get to overwrite a document
+      // it could not read. Refusing to save is recoverable; overwriting is not.
+        loadedRef.current = loadGrantsWrite('refused');
       setStatus('error');
       setError(String((cause as Error)?.message ?? cause));
     }
@@ -165,8 +173,9 @@ export function useBoard(): BoardController {
     void load();
   }, [load, reloadToken]);
 
-  // Autosave. Skips the render that follows the load itself, so opening the
-  // board is not immediately an overwrite.
+  // Autosave. `loadedRef` is the licence to write: it is set only once the stored document has
+  // been read, so a load that failed cannot be followed by an overwrite of it. The skip below
+  // stops the render that follows a successful load from being an immediate rewrite.
   const lastSavedRef = useRef<Board | null>(null);
   useEffect(() => {
     if (!loadedRef.current) return;
@@ -174,7 +183,7 @@ export function useBoard(): BoardController {
       lastSavedRef.current = state.board;
       return;
     }
-    if (lastSavedRef.current === state.board) return;
+    if (!isSaveableChange(lastSavedRef.current, state.board)) return;
 
     const board = state.board;
     const timer = setTimeout(async () => {

@@ -784,7 +784,13 @@ describe('board chrome', () => {
 
     const board = await readFile('app/src/Board.tsx', 'utf8');
     assert.match(board, /assetPanel=\{renderAssetPanel\(bubble\)\}/, 'the board builds it per Bubble');
-    assert.match(board, /anchor\.download = asset\.label/, 'the download names the file');
+    // A download serves bytes the board fetched from the *producing peer*, never a URL the
+    // browser is pointed at: `anchor.href = asset.uri` resolved a relative agent URI against the
+    // board's own origin, so it saved the single-page-app shell as the file. What the anchor
+    // now gets is an object URL of the cached bytes, under the name the peer gave them.
+    assert.match(board, /anchor\.download = entry\.name \|\| asset\.label/, 'the download names the file');
+    assert.match(board, /anchor\.href = url/, 'and points at fetched bytes, not at the asset URI');
+    assert.doesNotMatch(board, /anchor\.href = asset\.uri/, 'never the raw uri, which the board cannot serve');
 
     // The card has to stay the panel's containing block *and* must not clip, or the
     // Bubble's own toolbar — anchored just outside its right edge — is either

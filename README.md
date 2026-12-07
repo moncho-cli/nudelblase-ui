@@ -5,11 +5,11 @@ whose centre is a `conversation` and whose `assets` hang around it, plus a `conf
 
 ```jsonc
 {
-  "id": "bub_3f9a1c", "version": "1.2.0", "type": "group",
+  "id": "bub_3f9a1c", "version": "0.1.0", "type": "group",
   "x": -120, "y": 480,          // where the Bubble sits on the board
   "width": 320, "height": 220, "color": "#6f8cff", "label": "Analysis",
   "conversation": { "messages": [ { "id": "m1", "role": "user", "text": "hi" } ] },
-  "assets": [ { "id": "a1", "kind": "image", "uri": "http://localhost:9001/chart.svg", "angle": 0, "distance": 260 } ],
+  "assets": [ { "id": "a1", "kind": "image", "uri": "http://localhost:9001/asset/a1", "angle": 0, "distance": 260 } ],
   "config": { "agentUri": "http://localhost:9001/", "pollMs": 3000, "autoPoll": true }
 }
 ```

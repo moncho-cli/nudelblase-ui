@@ -49,7 +49,7 @@ async function freePort() {
 function sent(id, text = 'draw me something') {
   return {
     id,
-    version: '1.2.0',
+    version: '0.1.0',
     type: 'group',
     x: 120,
     y: -80,

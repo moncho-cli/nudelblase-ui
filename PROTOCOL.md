@@ -1,7 +1,8 @@
 # The nudelblase protocol
 
-**Version:** `1.0.0`
-**Status:** normative specification (draft for exchange).
+**Version:** `0.1.0`
+**Status:** pre-1.0 concept work. Normative for the exchange it describes, but **anything may
+change**: while the major is `0`, a minor bump may break a peer (§10).
 **Audience:** anyone implementing a **peer** — an agent that answers, or a holder that
 owns the board and draws it.
 
@@ -38,7 +39,7 @@ A nudelblase is a **JSON Canvas `group` node** extended with four protocol membe
 ```jsonc
 {
   "id": "nud_3f9a1c",
-  "version": "1.0.0",           // the PROTOCOL version — see §10
+  "version": "0.1.0",           // the PROTOCOL version — see §10
 
   "type": "group",              // JSON Canvas — see §1.1
   "x": -120, "y": 480,          // JSON Canvas
@@ -379,6 +380,10 @@ inline its bytes publishes them at a byte route and names them by digest instead
   unrecognised `kind`.
 - **A consumer resolves the URI as given.** A relative URI is resolved against the
   serving peer's origin — the peer named by `source`, not the peer doing the reading.
+  The **origin** is the scheme, host and port of the serving peer's endpoint, with any
+  path stripped: for an agent at `https://agent.example/nudelblase` it is
+  `https://agent.example`. A relative URI MUST begin with `/`, so it is resolved from
+  the origin and never appended to the endpoint's own path.
 - **`blob:` URIs are not valid assets.** They are scoped to the document that created
   them, so no other peer can fetch one. A peer that holds local bytes MUST publish them
   at a real URI.
@@ -396,9 +401,18 @@ protocol therefore fixes the shape of the route that keeps the promise, in **bot
 directions**, because a board and an agent each serve what the other cannot reach.
 
 **The agent's asset route.** An agent that creates an asset publishes it at a URI under its
-own origin — `https://agent.example/asset/a1`, or a path relative to `agentUri`. A `GET` on
-that URI returns the bytes with a `Content-Type` matching the asset's `kind`. The agent MAY
-require the credential of §9.
+own origin, and `GET /asset/:id` is the shape this document assumes. A `GET` on that URI
+returns the bytes with a `Content-Type` matching the asset's `kind`. The agent MAY require the
+credential of §9.
+
+- An agent SHOULD publish the **root-relative** form — `uri: "/asset/a1"` — rather than an
+  absolute URL. An agent behind a proxy, in a container or on a dynamic port does not know its
+own public origin; the peer polling it already knows it from `config.agentUri`, and resolves
+  the path against that. An absolute URL is still valid when the agent does know its origin.
+- **A project-relative path is not an asset URI.** `uri: "report/chart.svg"` names a file in
+  the agent's own working tree, which no reader can fetch — it is not under the agent's origin
+  and the agent serves no route for it. An agent that produced a file MUST publish it at its
+  asset route and name that route.
 
 **The holder's content route.** Symmetric, and the reason §5 needs no special case: a holder
 that creates an asset publishes it at a URI under *its* own origin. A board serving
@@ -666,10 +680,15 @@ peer knows which protocol it is dealing with before it parses a single field.
 
 - The version is the **protocol's own**, independent of any implementing application. An
   agent's own release number is not a protocol version and MUST NOT be sent as one.
-- The current version is `1.0.0`.
-- **Compatibility is decided on the major alone.** A minor or patch bump is additive: a
-  new optional field, another asset kind, an extra guarantee — all ignorable by an older
-  peer. Only a major mismatch is a refusal.
+- The current version is `0.1.0`. **This is concept work**: the document is normative for the
+  exchange it describes, but nothing is frozen until `1.0.0`.
+- **While the major is `0`, compatibility is decided on `major.minor`.** A pre-1.0 minor bump
+  MAY break a peer, so `0.1.0` and `0.2.0` are not compatible, and only a patch bump is
+  additive. This is the ordinary pre-1.0 convention, and it is the one exception to the rule
+  below.
+- **From `1.0.0` on, compatibility is decided on the major alone.** A minor or patch bump is
+  additive: a new optional field, another asset kind, an extra guarantee — all ignorable by an
+  older peer. Only a major mismatch is a refusal.
 - An **unreadable** version MUST be refused rather than guessed at.
 - A document with **no** `version` MUST be accepted and stamped on arrival, so a peer
   that predates versioning stays usable instead of becoming unreadable.
@@ -683,22 +702,23 @@ peer knows which protocol it is dealing with before it parses a single field.
 The protocol ships its own suite, so "any agent can implement this" is checkable rather
 than aspirational.
 
-- `validateNudelblase` — a whole object, including the version check.
-- `validateReply` — an agent's answer, **before** sending it.
-- `validateAssets`, `validateOneMessage`, `validateRequests` — the pieces, for checking
-  one thing.
-- `assertValid` / `describeResult` — throwing and printing forms.
+A conforming implementation MUST expose a **validator** that takes a whole object (including
+the version check) or a reply, and returns issues each carrying a `path` (`assets[2].uri`) and
+a `severity`:
 
-Issues carry a `path` (`assets[2].uri`) and a `severity`: **error** fails the document,
-**warning** reports something suspicious — a duplicate `id`, a `blob:` URI, a `kind` that
-contradicts the URI — without refusing it.
+- **error** fails the document — a missing id, an unknown role, a wrong node type, a major
+  mismatch, a reserved key in a reply;
+- **warning** reports something suspicious without refusing it — a duplicate id, a `blob:` URI,
+  a `localhost` URI, a `kind` that contradicts the URI, a non-protocol config key, a large
+  inline `data:` URI, a `sha256:` URI that disagrees with `sha256`.
 
-**Validation is the agent's job.** The holder merges leniently, so calling `validateReply`
-before answering is the only place a defect becomes visible before it reaches a board.
+Two implementations MUST report the same defect with the same `path` and `severity`, so a
+defect is diagnosable across peers. The reference implementation's names are
+`validateNudelblase` / `validateReply` (`utils/nudelblase/validate.js`); the names are not
+normative, the behaviour is.
 
-A conforming implementation MUST expose an equivalent of `validateNudelblase` and
-`validateReply`, and SHOULD expose the same severities and `path` strings, so that two
-implementations report the same defect the same way.
+**Validation is the agent's job.** The holder merges leniently, so validating a reply before
+sending it is the only place a defect becomes visible before it reaches a board.
 
 ---
 
@@ -818,6 +838,8 @@ one without reading the rest of this document.
 - [ ] `blob:` URIs are never used (§5).
 - [ ] An unfetchable asset is reported unreachable, never rendered as present (§5).
 - [ ] A byte route serves the bytes the `uri` promises, in both directions (§5.1).
+- [ ] An asset uri is root-relative (`/asset/a1`) or absolute, never a project path, and a
+  relative one resolves from the peer's origin with its path stripped (§5.1).
 - [ ] A credential in a URL is short-lived and single-asset, never the long-lived token (§5.2).
 - [ ] A `sha256:` URI carries the digest of the bytes it names, and a peer that cannot
   verify it reports the asset unreachable (§5.3).
@@ -847,7 +869,8 @@ one without reading the rest of this document.
 
 **Versioning and validation**
 
-- [ ] A major mismatch is refused; an absent version is stamped (§10).
+- [ ] A version mismatch is refused — `major.minor` while the major is `0` — and an absent
+  version is stamped (§10).
 - [ ] `validateReply` runs before an agent answers (§11).
 - [ ] Issues carry a `path` and a `severity` (§11).
 

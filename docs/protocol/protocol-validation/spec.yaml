@@ -28,6 +28,9 @@ tests:
   - tests/nudelblase-validate.test.mjs#accepts a partial asset that only names a URI, since a reply carries changes
   - tests/nudelblase-validate.test.mjs#warns rather than fails when a reply tries to set what the holder owns
   - tests/nudelblase-validate.test.mjs#flags a blob: URI, which no peer but the creating tab can fetch
+  - tests/nudelblase-validate.test.mjs#warns on a localhost URI, which resolves to the reader and not the serving peer
+  - tests/nudelblase-validate.test.mjs#warns on a large inline data: URI, which travels in the document on every poll
+  - tests/nudelblase-validate.test.mjs#warns on a config key no side claims, but never on a view key
   - tests/nudelblase-validate.test.mjs#refuses a request that names an unknown kind or state, and a fetch with no uri
   - tests/nudelblase-validate.test.mjs#accepts a conforming request, and a branch needs no uri
   - tests/nudelblase-validate.test.mjs#requires a request to name itself, since the id is what it merges on

@@ -24,9 +24,15 @@
  * reference version lives here, in the protocol realm, because it is the protocol
  * that changes when the shape or the channels change.
  *
- * Compatibility is decided on the **major** alone: a minor or patch bump is
- * additive and old peers keep working, so only a major mismatch is a refusal.
+ * Compatibility is decided on the **major** alone from `1.0.0` on: a minor or patch
+ * bump is additive and old peers keep working, so only a major mismatch is a refusal.
  * Treating a minor bump as breaking would make every additive field a flag day.
+ *
+ * **While the major is `0`, compatibility is decided on `major.minor` instead**
+ * (`PROTOCOL.md` §10). Before `1.0.0` nothing is frozen, so a minor bump is allowed to
+ * break a peer, and `0.1.0` and `0.2.0` are genuinely different protocols. Only a patch
+ * bump is additive. The rule is the ordinary pre-1.0 convention, and it is the one
+ * exception to the major-only rule above.
  */
 import { type Nudelblase, type NudelblaseConfig, type ProtocolVersion } from './model.ts';
 
@@ -36,7 +42,7 @@ import { type Nudelblase, type NudelblaseConfig, type ProtocolVersion } from './
  * Kept as a literal string as well as a parsed form so a nudelblase can be stamped
  * from it without formatting, and so the release process has one place to change.
  */
-export const PROTOCOL_VERSION_STRING = '1.2.0';
+export const PROTOCOL_VERSION_STRING = '0.1.0';
 
 /** Parse a semver string into its parts. Returns null when it is not a version. */
 export function parseVersion(text: string): ProtocolVersion | null {
@@ -54,6 +60,11 @@ export function isCompatible(candidate: string, against: ProtocolVersion = PROTO
   // An unreadable version is not compatible: silently accepting it would mean
   // guessing at a shape nobody declared.
   if (!parsed) return false;
+  // Pre-1.0 the minor is part of the contract: while the major is `0`, nothing is frozen
+  // and a minor bump may break a peer (`PROTOCOL.md` §10). Comparing majors alone here
+  // would accept `0.2.0` as if it were this build's `0.1.0`, which is the guess the
+  // version field exists to prevent.
+  if (against.major === 0) return parsed.major === 0 && parsed.minor === against.minor;
   return parsed.major === against.major;
 }
 
@@ -61,7 +72,10 @@ export function isCompatible(candidate: string, against: ProtocolVersion = PROTO
 export function describeIncompatibility(candidate: string): string {
   const parsed = parseVersion(candidate);
   if (!parsed) return `"${candidate}" is not a version`;
-  return `nudelblase is version ${candidate}; this peer speaks ${PROTOCOL_VERSION_STRING} (major ${PROTOCOL_VERSION.major})`;
+  // Naming what was compared, not just this build's number: pre-1.0 the refusal is on
+  // `major.minor`, so "(major 0)" would send an operator looking at the wrong half.
+  const scale = PROTOCOL_VERSION.major === 0 ? 'major.minor' : 'major';
+  return `nudelblase is version ${candidate}; this peer speaks ${PROTOCOL_VERSION_STRING} (compared on ${scale})`;
 }
 
 /**

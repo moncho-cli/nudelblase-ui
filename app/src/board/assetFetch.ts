@@ -5,20 +5,27 @@
  * relative one against the origin of *the peer named by `source`* rather than the reader's.
  * A view that hands `asset.uri` straight to `<img src>` gets the second half wrong: the
  * browser resolves it against the board's own origin, so an agent's `/asset/a1` is looked
- * for on the board. This module is that resolution, in one place.
+ * for on the board. This module is that resolution, in one place — and it is the *only* place,
+ * so no view code can hand a raw `uri` to a media element or to a download.
  *
  * §5.2 adds the other half. `<img src>` cannot carry an `Authorization` header, so a byte
  * route that wants §9's credential is unreachable from a browser view. The way through is
  * to spend the header on a `fetch` and hand the media a `blob:` URL of the bytes — which
  * also keeps the long-lived token out of the URL, where §5.2 warns it must never go.
  *
- * §5.3 makes the same fetch carry an integrity check. A `sha256:` URI is **a name, not a
- * locator**: the document keeps the digest, the bytes are fetched once, and bytes that do
- * not hash to the digest are reported unreachable rather than drawn.
+ * §5.3 makes the same fetch carry an integrity check and a **cache key**: a `sha256:` URI is
+ * a name, not a locator, so the bytes are fetched once and filed under the digest. A document
+ * whose digest changed then asks for a key that is not stored, which is a miss, which is a
+ * re-fetch from the agent — the comparison is not something a caller has to remember to do.
+ * `app/src/board/assetCache.ts` is that store, and this module is the only thing that fills it.
+ *
+ * The board is a **static client**: it reaches the producing peer itself, and needs no route of
+ * its own to draw or save an asset. §5's "whoever creates it serves it" is exactly that.
  */
 import { useEffect, useState } from 'react';
 
 import { declaredDigest, isDigestUri, verifySha256 } from '../../../nudelblase/digest.ts';
+import { browserCache, cacheKeyFor, cachedBytes, byteSource, type ByteCache, type CachedBytes } from './assetCache.ts';
 import { agentEndpoint } from './merge.ts';
 import type { Asset, Bubble } from './model.ts';
 
@@ -50,7 +57,7 @@ function byteRoute(asset: Partial<Asset>, bubble: Partial<Bubble>, holderOrigin:
  * A **digest** URI is neither, and that is the point of §5.3: `sha256:9f2c…` says *which*
  * bytes and never *where*. It is resolved through the serving peer's byte route (§5.1) using
  * the asset's `id`, which is the member that names a path — the digest then rides along as
- * the integrity check, and `useAssetBytes` spends it.
+ * the integrity check and the cache key.
  *
  * `holderOrigin` is a parameter so this can be proved in a test, where there is no `window`;
  * it defaults to the page's own origin, which is the board when the board is the reader.
@@ -97,26 +104,101 @@ export function assetNeedsCredential(asset: Partial<Asset>, agentUrl: string, to
   return asset.source === 'agent' && Boolean(token) && agentUrl !== '';
 }
 
+/** What a fetch needs, injected so the rule can be proved with no network and no browser. */
+export interface ByteDeps {
+  cache?: ByteCache;
+  fetcher?: typeof fetch;
+}
+
+/**
+ * An asset's bytes: from the cache, or fetched from the producing peer and then cached.
+ *
+ * Returns `null` for "no bytes", which is §5.2's *unreachable* — a refusal, a network failure,
+ * no route to ask, or a digest that does not match. It never throws and never returns bytes it
+ * could not vouch for, because a view that drew unverified bytes under a digest would be
+ * claiming an integrity it never checked.
+ *
+ * The order is what makes the digest a cache key rather than a decoration: the wanted key is
+ * computed from the document as it is *now*, so bytes filed under a previous digest are simply
+ * not what is being asked for, and the miss sends us back to the agent.
+ */
+export async function assetBytes(
+  asset: Partial<Asset>,
+  bubble: Partial<Bubble>,
+  token?: string,
+  deps: ByteDeps = {},
+): Promise<CachedBytes | null> {
+  const resolved = resolveAssetUrl(asset, bubble);
+  const key = cacheKeyFor(asset, resolved);
+  // Nothing to file bytes under: no digest and no address. Asking the network anyway would be
+  // a request for the board's own origin, which is the bug this module exists to prevent.
+  if (!key) return null;
+
+  const cache = deps.cache ?? browserCache();
+  const cached = await cache.get(key);
+  if (byteSource(asset, resolved, cached) === 'cache' && cached) return cached;
+
+  const credentialed = assetNeedsCredential(asset, resolved, token);
+  const headers = credentialed ? { authorization: `Bearer ${token}` } : undefined;
+
+  let response: Response;
+  try {
+    response = await (deps.fetcher ?? fetch)(resolved, { headers });
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+
+  const blob = await response.blob();
+
+  // §5.3: a digest that cannot be verified is reported unreachable, never drawn. `null` is
+  // "could not check" — no WebCrypto, or a digest that is not one — and it is treated the same
+  // way as a mismatch rather than as a pass.
+  const digest = declaredDigest(asset);
+  if (digest !== null && (await verifySha256(await blob.arrayBuffer(), digest)) !== true) return null;
+
+  // The bytes are the asset's own; `bytes` in the document is a producer's hint and stays as the
+  // producer wrote it (§5.3 forbids writing fetched bytes back into the document — and the cache
+  // is not the document, so the two rules do not collide).
+  const entry = cachedBytes(key, blob, {
+    mediaType: response.headers?.get?.('content-type') ?? '',
+    name: String(asset.label ?? '') || String(asset.id ?? ''),
+  });
+  await cache.put(entry);
+  return entry;
+}
+
+/** The object URL holding an asset's bytes, or `null` when it has none. */
+export async function assetBlobUrl(
+  asset: Partial<Asset>,
+  bubble: Partial<Bubble>,
+  token?: string,
+  deps: ByteDeps = {},
+): Promise<{ url: string; entry: CachedBytes } | null> {
+  const entry = await assetBytes(asset, bubble, token, deps);
+  if (!entry) return null;
+  return { url: URL.createObjectURL(entry.blob), entry };
+}
+
 export interface AssetBytes {
-  /** What the media should load: the resolved URL, or a fresh `blob:` for a credentialed one. */
+  /** What the media should load: the resolved URL, or a fresh `blob:` for a fetched one. */
   url: string;
   /** True when the bytes could not be had — §5.2's "unreachable", never rendered as present. */
   broken: boolean;
+  /** The bytes themselves, when they were fetched and are cached. A download serves these. */
+  entry: CachedBytes | null;
 }
 
-const NO_BYTES: AssetBytes = { url: '', broken: false };
+const NO_BYTES: AssetBytes = { url: '', broken: false, entry: null };
 
 /**
  * The bytes an asset draws, fetched when — and only when — the credential or the digest is.
  *
- * A public asset keeps today's path: the URL goes to `<img src>` and the browser streams it.
- * An agent asset with a token is fetched here instead, and the media is handed an object URL
- * of the reply — the object URL is revoked when the asset, its URL or the token changes, and
- * on unmount, so a board that polls does not leak one per tick.
- *
- * A **digest** asset is always fetched, token or not, because the check cannot be done on a
- * URL the browser streamed: §5.3 makes the digest the reader's promise that these are the
- * bytes the document named, and an unverified digest is as unusable as a wrong one.
+ * A public asset still streams: the URL goes to `<img src>` and the browser fetches it with its
+ * own cache, which is cheaper than pulling a picture through JavaScript to draw the same pixels.
+ * An agent asset with a token, or any asset with a digest, is fetched here instead — and the
+ * media is handed an object URL of the reply, revoked when the asset, its URL or the token
+ * changes and on unmount, so a board that polls does not leak one per tick.
  *
  * `enabled` is the caller saying the bytes are wanted at all — a `capability` asset (§5.4) is
  * declared, not drawn, and loading a definition is the privileged act the credential gates,
@@ -136,56 +218,41 @@ export function useAssetBytes(
   const credentialed = assetNeedsCredential(asset, resolved, token);
   const mustFetch = enabled && (credentialed || digest !== null);
 
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [fetched, setFetched] = useState<{ url: string; entry: CachedBytes } | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!mustFetch) {
-      setObjectUrl(null);
+      setFetched(null);
       setFailed(false);
       return;
     }
 
     let live = true;
-    let made: string | null = null;
     setFailed(false);
 
     void (async () => {
-      try {
-        const headers = credentialed ? { authorization: `Bearer ${token}` } : undefined;
-        const response = await fetch(resolved, { headers });
-        if (!response.ok) {
-          if (live) setFailed(true);
-          return;
-        }
-        const blob = await response.blob();
-
-        // §5.3: a digest that cannot be verified is reported unreachable, never drawn. `null`
-        // is "could not check" — no WebCrypto, or a digest that is not one — and it is treated
-        // the same way as a mismatch rather than as a pass.
-        if (digest !== null && (await verifySha256(await blob.arrayBuffer(), digest)) !== true) {
-          if (live) setFailed(true);
-          return;
-        }
-
-        if (!live) return;
-        made = URL.createObjectURL(blob);
-        setObjectUrl(made);
-      } catch {
-        // An unreachable route and a refused one are the same thing to a reader: no bytes.
-        if (live) setFailed(true);
+      const got = await assetBlobUrl(asset, bubble, token);
+      if (!live) {
+        // The object URL belongs to a run nobody is watching any more; nothing else holds it.
+        if (got) URL.revokeObjectURL(got.url);
+        return;
       }
+      if (!got) {
+        setFailed(true);
+        return;
+      }
+      setFetched((previous) => {
+        if (previous) URL.revokeObjectURL(previous.url);
+        return got;
+      });
     })();
 
     return () => {
       live = false;
-      // The object URL belongs to this effect's run, so it dies with it. Revoking on the
-      // *next* run rather than only on unmount is what keeps a polling board from leaking:
-      // the token or URL changing makes a new URL and orphans the old one otherwise.
-      if (made) URL.revokeObjectURL(made);
     };
   }, [resolved, mustFetch, credentialed, token, digest]);
 
   if (!resolved) return NO_BYTES;
-  return { url: objectUrl ?? resolved, broken: failed };
+  return { url: fetched?.url ?? resolved, broken: failed, entry: fetched?.entry ?? null };
 }

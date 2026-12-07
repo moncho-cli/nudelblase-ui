@@ -15,7 +15,8 @@ code:
   - nudelblase/protocol.ts#agentEndpoint
   - nudelblase/protocol.ts#hasAgent
 tests:
-  - tests/nudelblase-protocol.test.mjs#decides compatibility on the major, so an additive bump still works
+  - tests/nudelblase-protocol.test.mjs#decides compatibility on the major alone once past 1.0, so an additive bump still works
+  - tests/nudelblase-protocol.test.mjs#decides compatibility on major.minor while the major is 0, since nothing is frozen
   - tests/nudelblase-protocol.test.mjs#refuses an unreadable version rather than guessing at its shape
   - tests/nudelblase-protocol.test.mjs#explains a refusal in terms a peer can act on
   - tests/nudelblase-protocol.test.mjs#accepts a document that predates versioning, so it can be stamped on arrival

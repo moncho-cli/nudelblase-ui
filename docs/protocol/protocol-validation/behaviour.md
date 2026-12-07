@@ -32,6 +32,23 @@ Sharing one set of rules between the two would be wrong in both directions:
 - A **warning** means it is usable but suspect — a `blob:` URI no peer can fetch, a duplicated
   id a merge would collapse, a declared `kind` that contradicts the URI.
 
+## Every warning the protocol names
+
+`PROTOCOL.md` §11 fixes the list, and each entry here is one the validator raises:
+
+- a `blob:` URI, scoped to the tab that made it;
+- a **`localhost` URI**, which resolves to the reader's host rather than the serving peer's —
+  the case an agent in a container walks into, publishing `localhost:32456` from a host the
+  board is not on;
+- a **large inline `data:` URI**, which is legal but travels in the document on every poll, the
+  cost §5.3's masking exists to remove;
+- a **config key no side claims** — not a protocol key and not a view key, usually a typo. A
+  key the view itself declares is never flagged, because §1.2 lets a view put what it likes
+  in `config`;
+- a duplicated asset or message `id`, which a merge would collapse;
+- a declared `kind` that contradicts the URI;
+- a `sha256:` URI that disagrees with the `sha256` member beside it.
+
 An unrecognised asset `kind` is a **warning**, never an error. The vocabulary is open
 (`PROTOCOL.md` §5 puts a SHOULD on the producer and forbids the reader from refusing), so a
 peer that cannot place an asset must still accept it: a view that does not know the kind draws

@@ -72,7 +72,7 @@ knowing anything about the boards talking to it.
 {
   "bubble": {
     "id": "bub_a1b2c3d4",
-    "version": "1.2.0",          // the protocol version the board speaks
+    "version": "0.1.0",          // the protocol version the board speaks
     "type": "group",
     "x": -120, "y": 480,         // position, on the board
     "width": 320, "height": 220,
@@ -219,8 +219,13 @@ const server = createServer(async (req, res) => {
   // THE SESSION: header first, body as the fallback for a peer that omits it.
   const sessionId = String(req.headers['x-nudelblase-id'] || bubble.id);
 
-  if (bubble.version && !String(bubble.version).startsWith('1.')) {
-    return send(res, 409, { error: `cannot speak nudelblase ${bubble.version}` });
+  // VERSION: while the major is `0` the minor is part of the contract (PROTOCOL.md §10), so
+  // this agent pins both halves — it speaks `0.1.x`, and `0.2.0` may break a peer that
+  // cannot read it. Comparing majors alone would accept one it would then misparse.
+  const asked = String(bubble.version ?? '').trim();
+  const read = /^(\d+)\.(\d+)\./.exec(asked);
+  if (asked && !(read?.[1] === '0' && read?.[2] === '1')) {
+    return send(res, 409, { error: `cannot speak nudelblase ${asked}` });
   }
 
   const state = sessions.get(sessionId) ?? {};
@@ -273,7 +278,7 @@ assertValid(validateReply(myPatch));   // throws naming every defect
 | Field | Meaning |
 | --- | --- |
 | `id` | The session. Also the header value. You do not change it. |
-| `version` | Protocol semver. Compatibility is the **major** alone; a different major is a refusal (409). |
+| `version` | Protocol semver. Compatibility is `major.minor` while the major is `0`, the **major** alone from `1.0.0` on; anything else is a refusal (409). |
 | `conversation.messages[]` | `{ id, role: 'user' \| 'agent', text, createdAt }`. The newest is the prompt. |
 | `assets[]` | `{ id, kind, uri, label, width?, height? }`. Yours to add; you serve the `uri`. |
 | `config.agentUri` | Where you are reachable. |
