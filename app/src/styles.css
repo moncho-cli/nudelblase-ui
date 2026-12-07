@@ -587,13 +587,19 @@ button {
     0 8px 20px rgba(0, 0, 0, 0.5);
 }
 
-/* The line from the conversation to the asset, so ownership is legible. */
+/* The line from the conversation to the asset, so ownership is legible when a
+   Bubble's assets overlap each other or a neighbour. The renderer supplies the
+   length and the direction (the asset's anchor turned end for end); this rule
+   fixes only what is constant — the pivot, which is the asset's own anchor at
+   the centre of the widget, so `rotate()` swings the line about that point and
+   not its far end. `0 50%` is the line's left edge, its vertical middle. */
 .asset__tether {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 1px;
   height: 1px;
+  transform-origin: 0 50%;
+  background: color-mix(in srgb, var(--asset-tint) 55%, transparent);
   pointer-events: none;
 }
 

@@ -30,6 +30,36 @@ export function assetPosition(asset: Asset, centre: Point): Point {
   };
 }
 
+/** A hairline's two numbers: a direction to draw in and how far to draw. */
+export interface Tether {
+  /** Direction from the asset back to the centre, in `[0, 360)`, clockwise from east. */
+  angle: number;
+  /** How far the asset's anchor lies from the centre, in board px. */
+  length: number;
+}
+
+/**
+ * The ray from an asset back to the Bubble it hangs on, as the two numbers a
+ * hairline needs.
+ *
+ * It is `assetPosition` turned end for end: the asset sits at
+ * `centre + (cos a, sin a) · distance`, so the centre lies `distance` away in
+ * the opposite direction, `a + 180`. Because the anchor is polar the answer
+ * depends on the asset alone — no centre, no Bubble — which is what lets the
+ * renderer draw it without knowing where the card actually is.
+ *
+ * `angle` is normalised into `[0, 360)` and measured clockwise from east: the
+ * convention `Asset.angle` already uses, and the one CSS `rotate()` wants, so
+ * the renderer can pass it straight through.
+ */
+export function assetTether(asset: Pick<Asset, 'angle' | 'distance'>): Tether {
+  const outward = asset.angle + 180;
+  return {
+    angle: ((outward % 360) + 360) % 360,
+    length: asset.distance,
+  };
+}
+
 /**
  * The ring radius for a Bubble with `count` assets. Starts at the configured
  * radius and grows once neighbouring assets would sit closer than

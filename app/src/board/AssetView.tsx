@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { assetPosition } from './geometry.ts';
+import { assetPosition, assetTether } from './geometry.ts';
 import type { Asset, Bubble } from './model.ts';
 
 /**
@@ -39,6 +39,7 @@ const SIZE_BY_KIND: Record<Asset['kind'], number> = {
 export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: AssetViewProps) {
   const [broken, setBroken] = useState(false);
   const point = assetPosition(asset, bubble);
+  const tether = assetTether(asset);
   const size = asset.width || SIZE_BY_KIND[asset.kind];
   const url = resolvedUrl ?? asset.uri;
 
@@ -51,7 +52,7 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
       className={`asset asset--${asset.kind}${selected ? ' is-selected' : ''}`}
       style={{
         transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%)`,
-          ['--asset-tint' as string]: bubble.color,
+        ['--asset-tint' as string]: bubble.color,
       }}
       data-asset-id={asset.id}
       data-source={asset.source}
@@ -62,6 +63,17 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
         handlers.dragStart(bubble.id, asset.id, event);
       }}
     >
+      {/* First child, so the asset's own body paints over it — and, one level up,
+          the card paints over both. Only the span between the two stays visible,
+          which is what makes the line read as a tether rather than a scratch
+          across the card. Length and direction come from the anchor, so drawing
+          it needs no measurement of the card at all. */}
+      <div
+        className="asset__tether"
+        aria-hidden="true"
+        style={{ width: `${tether.length}px`, transform: `rotate(${tether.angle}deg)` }}
+      />
+
       <div className="asset__body">
         {asset.kind === 'image' && !broken ? (
           <img

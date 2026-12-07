@@ -21,6 +21,7 @@ import {
 } from '../app/src/board/model.ts';
 import {
   assetPosition,
+  assetTether,
   boardToScreen,
   boardBounds,
   isVisible,
@@ -135,6 +136,31 @@ describe('geometry', () => {
     assert.ok(bounds.minX <= -100, 'the conversation card must be inside the bounds');
   });
 
+  it('draws the tether back along the anchor so it meets the centre', () => {
+    // The tether is the placement ray turned end for end: from an asset at
+    // `angle`/`distance`, the line must run back to the Bubble's centre. So walk
+    // it from the asset's own anchor for a spread of angles, one of them past a
+    // full turn to prove the direction is normalised rather than merely negated.
+    for (const angle of [0, 90, 180, -90, 450]) {
+      const asset = createAsset({ uri: 'a.png', angle, distance: 240 });
+      const anchor = assetPosition(asset, centre);
+      const tether = assetTether(asset);
+
+      assert.ok(tether.angle >= 0 && tether.angle < 360, `angle ${tether.angle} not normalised`);
+      assert.equal(tether.length, 240, 'the line spans the anchor distance');
+
+      const radians = (tether.angle * Math.PI) / 180;
+      const endX = anchor.x + Math.cos(radians) * tether.length;
+      const endY = anchor.y + Math.sin(radians) * tether.length;
+
+      assert.ok(Math.abs(endX - centre.x) < 1e-9, `x did not return to centre at ${angle}`);
+      assert.ok(Math.abs(endY - centre.y) < 1e-9, `y did not return to centre at ${angle}`);
+    }
+
+    // An asset sitting on the centre has nothing to tether to, so its line is empty.
+    assert.equal(assetTether(createAsset({ uri: 'a.png', angle: 0, distance: 0 })).length, 0);
+  });
+
   it('anchors the panel beside the card, not across it', async () => {
     // The panel is placed entirely in CSS, anchored to the card rather than to the
     // Bubble: for a child of the card `left: 100%` is the card's right edge and
@@ -173,6 +199,35 @@ describe('board chrome', () => {
     assert.ok(fields, 'there must be a rule re-enabling selection in text fields');
     assert.match(fields, /user-select:\s*text/, 'text fields must stay selectable');
     assert.match(fields, /-webkit-user-select:\s*text/, 'and on WebKit either');
+  });
+
+  it('draws a visible tether from the asset back to its Bubble', async () => {
+    // The line must be visible and pivoted on the asset's own anchor: the
+    // renderer supplies the length and the direction, so the rule has to pin
+    // the pivot at the line's left edge, its vertical middle — otherwise
+    // `rotate()` would swing the line about its far end instead of the asset.
+    // It must also not eat pointer events, or the span would stop the asset
+    // being draggable.
+    const css = await readFile('app/src/styles.css', 'utf8');
+    const rule = css.match(/\.asset__tether \{([^}]*)\}/)?.[1] ?? '';
+
+    assert.ok(rule, 'the .asset__tether rule must exist');
+    assert.match(rule, /transform-origin:\s*0 50%/, 'pivot on the anchor, not the far end');
+    assert.match(rule, /left:\s*50%/, 'start at the asset centre');
+    assert.match(rule, /top:\s*50%/, 'start at the asset centre');
+    assert.match(rule, /background:/, 'the line must actually be visible');
+    assert.match(rule, /pointer-events:\s*none/, 'the line must not swallow pointer input');
+  });
+
+  it('derives the tether from the anchor geometry, not a hard-coded line', async () => {
+    // The renderer must take the length and the direction from the same anchor
+    // maths the position uses, so a reflowed or dragged asset keeps a tether
+    // that meets its Bubble. Reading the source is the proof available here:
+    // these tests run without a DOM.
+    const source = await readFile('app/src/board/AssetView.tsx', 'utf8');
+
+    assert.match(source, /assetTether/, 'AssetView must call the geometry helper');
+    assert.match(source, /className="asset__tether"/, 'and render the tether element');
   });
 });
 
