@@ -1,24 +1,40 @@
 capability: bubble-placement
 domain: board
-summary: Polar placement of hanging assets, ring growth, bounds and board/screen conversion.
+summary: A Bubble is a circle; the card takes its top-left and the assets sit on a ring in the arc the card leaves.
 code:
-  - app/src/board/geometry.ts#assetPosition
+  - app/src/board/geometry.ts#bubbleDiameter
+  - app/src/board/geometry.ts#bubbleRadius
   - app/src/board/geometry.ts#ringRadius
-  - app/src/board/geometry.ts#ringAngles
-  - app/src/board/geometry.ts#layoutAngle
-  - app/src/board/geometry.ts#layoutDistance
-  - app/src/board/geometry.ts#reflowAssets
+  - app/src/board/geometry.ts#ringAngle
+  - app/src/board/geometry.ts#assetSlot
+  - app/src/board/geometry.ts#cardWidthFor
+  - app/src/board/geometry.ts#cardHeightFor
+  - app/src/board/geometry.ts#cardCorner
+  - app/src/board/geometry.ts#cardFootprint
+  - app/src/board/geometry.ts#freeArc
+  - app/src/board/geometry.ts#overlaps
+  - app/src/board/geometry.ts#MAX_CARD_HEIGHT
+  - app/src/board/geometry.ts#RING_TILE
+  - app/src/board/geometry.ts#RING_GAP
+  - app/src/board/geometry.ts#RING_RADIUS_RATIO
+  - app/src/board/geometry.ts#CARD_ANCHOR_RATIO
+  - app/src/board/geometry.ts#CARD_PAD
+  - app/src/board/geometry.ts#MIN_RADIUS
   - app/src/board/geometry.ts#bubbleBounds
   - app/src/board/geometry.ts#boardBounds
   - app/src/board/geometry.ts#screenToBoard
   - app/src/board/geometry.ts#boardToScreen
   - app/src/board/geometry.ts#Point
   - app/src/board/geometry.ts#Bounds
-  - app/src/board/model.ts#MIN_ASSET_GAP
+  - app/src/board/BubbleView.tsx#BubbleView
 tests:
-  - tests/board-model.test.mjs#places an asset on its polar anchor
-  - tests/board-model.test.mjs#grows the ring only once assets would crowd
-  - tests/board-model.test.mjs#spaces a reflowed ring evenly and starts at the top
+  - tests/board-model.test.mjs#grows the circle as assets arrive, without ever shrinking it
+  - tests/board-model.test.mjs#keeps every icon off the card, at every count, for the real bubble
+  - tests/board-model.test.mjs#spreads the assets symmetrically about the arc, never on its ends
+  - tests/board-model.test.mjs#measures the free arc from the card, so a wider card leaves less room
+  - tests/board-model.test.mjs#puts every icon inside the circle, at the ring radius
+  - tests/board-model.test.mjs#grows the ring for more icons, and the circle with it
+  - tests/board-model.test.mjs#bounds a Bubble by its circle, since the assets are inside it
   - tests/board-model.test.mjs#round-trips a point between board and screen space
-  - tests/board-model.test.mjs#reports board bounds including hanging assets, and null when empty
+  - tests/board-model.test.mjs#reports board bounds that contain the card and its assets, and null when empty
   - tests/board-model.test.mjs#anchors the panel beside the card, not across it

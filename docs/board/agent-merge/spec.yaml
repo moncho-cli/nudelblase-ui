@@ -8,9 +8,7 @@ code:
   - app/src/board/merge.ts#agentEndpoint
   - app/src/board/merge.ts#pingAgent
   - app/src/board/merge.ts#AgentBubblePatch
-  - app/src/board/geometry.ts#layoutAngle
-  - app/src/board/geometry.ts#layoutDistance
 tests:
-  - tests/board-model.test.mjs#lays an agent-appended asset onto the ring, not the origin
+  - tests/board-model.test.mjs#appends an agent-added asset so it takes the next tile in the card
   - tests/agent-roundtrip.test.mjs#leaves a Bubble untouched when the agent repeats itself
   - tests/agent-roundtrip.test.mjs#stops a Bubble from growing its conversation without bound

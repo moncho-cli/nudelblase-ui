@@ -11,10 +11,10 @@ specs:
   - docs/board/camera/spec.yaml
   - docs/board/agent-merge/spec.yaml
   - docs/board/bubble-interaction/spec.yaml
-  - docs/board/asset-drop/spec.yaml
-  - docs/board/asset-tether/spec.yaml
+    - docs/board/asset-drop/spec.yaml
   - docs/view/board-shell/spec.yaml
   - docs/view/conversation-panel/spec.yaml
+  - docs/view/asset-config/spec.yaml
   - docs/view/served-view/spec.yaml
   - docs/api/board-persistence/spec.yaml
   - docs/agent/wire-protocol/spec.yaml

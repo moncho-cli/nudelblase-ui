@@ -13,7 +13,7 @@
  */
 import { createAsset, createBubble, createMessage } from './factory.ts';
 import type { CreateAssetInput, CreateBubbleInput } from './factory.ts';
-import { bubbleBounds, isVisible, reflowAssets } from './geometry.ts';
+import { bubbleBounds, isVisible } from './geometry.ts';
 import type { Bounds } from './geometry.ts';
 import {
   clamp,
@@ -54,8 +54,6 @@ export type BoardAction =
   | { type: 'message'; id: string; role: MessageRole; text: string }
   | { type: 'addAsset'; id: string; input: CreateAssetInput }
   | { type: 'removeAsset'; id: string; assetId: string }
-  | { type: 'moveAsset'; id: string; assetId: string; angle: number; distance: number }
-  | { type: 'reflow'; id: string }
   | { type: 'agentStart'; id: string }
   | { type: 'agentResult'; id: string; patch: AgentBubblePatch }
   | { type: 'agentError'; id: string; message: string };
@@ -90,11 +88,6 @@ function withBubble(
 
 function patchAgent(bubble: Bubble, patch: Partial<BubbleAgentState>): Bubble {
   return { ...bubble, agent: { ...bubble.agent, ...patch } };
-}
-
-/** Re-place a Bubble's assets on its ring after the asset list changed. */
-function reflowed(bubble: Bubble): Bubble {
-  return { ...bubble, assets: reflowAssets(bubble) };
 }
 
 export function boardReducer(state: BoardState, action: BoardAction): BoardState {
@@ -181,28 +174,18 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       }));
 
     case 'addAsset':
-      return withBubble(state, action.id, (bubble) =>
-        reflowed({ ...bubble, assets: [...bubble.assets, createAsset(action.input)] }),
-      );
+      // Appended, not placed: the card's grid is positional, so where an asset
+      // sits is a fact about its index rather than a coordinate to store.
+      return withBubble(state, action.id, (bubble) => ({
+        ...bubble,
+        assets: [...bubble.assets, createAsset(action.input)],
+      }));
 
     case 'removeAsset':
       return withBubble(state, action.id, (bubble) => {
         const assets = bubble.assets.filter((asset: Asset) => asset.id !== action.assetId);
-        return assets.length === bubble.assets.length ? bubble : reflowed({ ...bubble, assets });
+        return assets.length === bubble.assets.length ? bubble : { ...bubble, assets };
       });
-
-    case 'moveAsset':
-      return withBubble(state, action.id, (bubble) => ({
-        ...bubble,
-        assets: bubble.assets.map((asset) =>
-          asset.id === action.assetId
-            ? { ...asset, angle: action.angle, distance: action.distance }
-            : asset,
-        ),
-      }));
-
-    case 'reflow':
-      return withBubble(state, action.id, reflowed);
 
     case 'agentStart':
       return withBubble(state, action.id, (bubble) =>

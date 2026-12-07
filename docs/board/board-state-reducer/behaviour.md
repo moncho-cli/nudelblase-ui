@@ -21,10 +21,10 @@ deliberately — a saved board should not record which Bubble happened to be sel
 - **A locked Bubble cannot be moved.** `app/src/board/store.ts#boardReducer` ignores a
   move for a Bubble with `config.locked`, so a user who has pinned something down is not
   foiled by a stray drag.
-- **The asset ring is maintained as assets come and go.** Assets added or removed take
-  their polar anchor from
-  `app/src/board/geometry.ts#layoutAngle`/`#layoutDistance`, so an asset added after a
-  reflow does not land on the origin or on top of a neighbour.
+  - **Assets change only the list they are in.** Adding appends and removing splices, so
+    the circle's size follows the count (`app/src/board/geometry.ts#bubbleDiameter`) and no
+    asset action can move the Bubble it belongs to: there is no coordinate to store and
+    nothing to keep in step.
 - **Messages append with the requested role.** The reducer is the only writer of
   `conversation.messages`, so a user line and an agent line cannot race.
 - **Camera zoom is clamped into the configured range** at the reducer, not only in the

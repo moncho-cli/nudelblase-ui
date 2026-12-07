@@ -1,0 +1,10 @@
+capability: asset-config
+domain: view
+summary: The selected asset's own configuration panel, with placeholder fields and a working download.
+code:
+  - app/src/board/AssetToolbar.tsx#AssetToolbar
+  - app/src/board/AssetToolbar.tsx#formatBytes
+  - app/src/board/BubbleView.tsx#BubbleView
+  - app/src/Board.tsx#downloadAsset
+tests:
+  - tests/board-model.test.mjs#shows the selected asset panel with a working download and honest placeholders

@@ -5,9 +5,10 @@
  * may change, what survives, and why repeating a reply is a no-op. This module adds
  * only the two things that are the board's own:
  *
- *   1. **Layout after a merge.** The protocol merges and places nothing. A board has
- *      to arrange what it draws, so an asset a reply appended is laid onto the ring
- *      rather than left at the origin.
+ *   1. **Where a merged asset lands.** The protocol merges and places nothing. A board
+ *      has to arrange what it draws, and this board's arrangement is the card's own
+ *      grid: an appended asset takes the next tile, by virtue of being last in the
+ *      list, so nothing has to be computed and nothing is stored.
  *   2. **The call itself.** Reading the agent URI, and asking through the board's
  *      proxy so a cross-origin or local agent needs no CORS support of its own.
  *
@@ -18,27 +19,26 @@ import { mergeReply, type ReplyPatch } from '../../../nudelblase/exchange.ts';
 import { agentEndpoint as protocolAgentEndpoint } from '../../../nudelblase/protocol.ts';
 
 import { createAsset, createMessage } from './factory.ts';
-import { reflowAssets } from './geometry.ts';
 import type { Asset, Bubble, ConversationMessage } from './model.ts';
 
 /** The shape an agent is allowed to answer with — the protocol's patch. */
 export type AgentBubblePatch = ReplyPatch;
 
 /**
- * Merge an agent's reply into a Bubble, then re-lay it out.
+ * Merge an agent's reply into a Bubble.
  *
- * The merge is the protocol's; the reflow is the board's. An asset the agent
- * appended arrives with no geometry (the protocol places nothing), so without the
- * reflow it would stack at the centre instead of hanging like everything else.
+ * The merge is the protocol's; placement is the board's, and the board's placement
+ * is positional — an appended asset is drawn in the next grid tile because it is
+ * last in the list. So there is nothing to do after merging beyond keeping the
+ * board's own record of the exchange, which the protocol never touches.
  */
 export function mergeAgentReply(bubble: Bubble, reply: AgentBubblePatch | null | undefined): Bubble {
   // An empty reply is not a change: return the same Bubble so a caller comparing
-  // references sees no update, and so no pointless reflow is run.
+  // references sees no update.
   if (!reply || typeof reply !== 'object') return bubble;
 
   const merged = mergeReply(bubble, reply) as Bubble;
-  // The protocol never touches `agent`: it is the board's record of the exchange.
-  return { ...merged, agent: bubble.agent, assets: reflowAssets(merged) };
+  return { ...merged, agent: bubble.agent };
 }
 
 /** Read `config.agentUri` into an absolute URL, or null when it is unusable. */

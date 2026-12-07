@@ -15,6 +15,19 @@ FROM moncho-agent
 
 WORKDIR /app
 
+# The dependencies directory, created here because a directory that is absent from the
+# image cannot be inherited by the volume that shadows it.
+#
+# moncho-cli mounts an anonymous volume over /app/node_modules at run time, so the tree the
+# container installs wins over the host checkout's. docker fills a *fresh* volume from the
+# image's own copy of that path — contents, ownership and mode — so with no directory in the
+# image the volume is born root-owned and 0755, and the session's first `npm ci` dies on
+# `mkdir /app/node_modules/<pkg>` with EACCES. Created here, owned by the uid the container
+# runs as (moncho-cli passes `-u $(id -u):$(id -g)`; 1005 in this workspace, and the ARG is
+# the knob for another one) and writable besides, so any host uid can still install into it.
+ARG APP_UID=1005
+RUN mkdir -p /app/node_modules && chown -R "$APP_UID:$APP_UID" /app/node_modules && chmod -R a+rwX /app/node_modules
+
 # The blackboard app server. `npm ci` installs from the lockfile and `npm run build`
 # writes the view into `dist/`; `api/server.js` then serves `dist/` alongside the
 # `/api/board` + `/api/agent` endpoints.

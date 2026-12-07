@@ -10,13 +10,39 @@ against the document: every gesture ends as an action dispatched to
 | --- | --- |
 | Drag empty board | Pan the camera. |
 | Wheel / trackpad | Zoom about the cursor. |
-| Drag a Bubble body | Move that Bubble in board space. |
+| Drag a Bubble's title bar | Move that Bubble in board space. |
+| Drag an asset | Move that asset around its Bubble, on its own. |
 | Click a Bubble | Select it; show its toolbar. |
 | Drag a file onto a Bubble | Hang it as an asset (see the drop capability). |
 | Type and send | Append a user message to that Bubble's conversation. |
 
 `app/src/board/BubbleView.tsx#BubbleView` is the node that carries these; it is memoised
 because a board can hold many Bubbles and a pan must not re-render every one of them.
+
+## The grab surface
+
+A Bubble is moved by its **conversation title bar** — the whole bar, spanning the card — and
+not by the card's body. The body holds the transcript and the composer, where a press belongs
+to the text; the title belongs to the Bubble, so it is the surface that answers the pointer.
+It carries the `grab` cursor and inverts its colours on hover and for as long as the drag is
+held, which is what tells the user which surface is about to move.
+
+The press selects the Bubble as well, because clicking a Bubble selects it wherever on it the
+click landed, and it ends in the same `dragStart` gesture as any other: a locked Bubble is
+refused by the reducer, so no surface can move one the document says is fixed.
+
+## The two drags are independent
+
+A Bubble moves and its assets come along, because they are tiles inside its card. The reverse
+does not hold: an asset is dragged **alone**, and the Bubble stays where it was. Nothing in the
+reducer can move a Bubble while moving an asset — there is no asset action that touches `x` or
+`y` — so the two gestures cannot interfere by accident.
+
+The two surfaces are kept apart at the pointer rather than by position. The asset's handler
+stops the event before it reaches the card, so a press on an asset never becomes a Bubble
+drag, and the asset's body wears the same `grab` / `grabbing` grip as the title bar. The two
+gestures feel alike on purpose — they are the same act on different objects — and what
+distinguishes them is which object answers.
 
 ## The one conversion that matters
 

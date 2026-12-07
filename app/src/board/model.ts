@@ -141,9 +141,6 @@ export const ZOOM_MAX = 20;
 export const LOD_DOT_ZOOM = 0.15;
 export const LOD_COMPACT_ZOOM = 0.45;
 
-/** Minimum arc length between neighbouring assets before the ring grows. */
-export const MIN_ASSET_GAP = 140;
-
 export const DEFAULT_BOARD_CONFIG: BoardConfig = {
   minZoom: ZOOM_MIN,
   maxZoom: ZOOM_MAX,

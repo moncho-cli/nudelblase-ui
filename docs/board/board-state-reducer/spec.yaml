@@ -11,7 +11,7 @@ code:
 tests:
   - tests/board-model.test.mjs#adds a bubble, selects it, and moves it
   - tests/board-model.test.mjs#refuses to move a locked bubble
-  - tests/board-model.test.mjs#keeps assets on the ring as they are added and removed
+  - tests/board-model.test.mjs#grows the circle as assets arrive, without ever shrinking it
   - tests/board-model.test.mjs#appends a conversation message with the requested role
   - tests/board-model.test.mjs#clamps camera zoom into the configured range
   - tests/board-model.test.mjs#tracks agent lifecycle on the bubble it belongs to

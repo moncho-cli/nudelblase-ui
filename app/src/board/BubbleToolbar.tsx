@@ -13,12 +13,11 @@ interface BubbleToolbarProps {
   onConfig: (config: Partial<BubbleConfig>) => void;
   onNodeFields: (patch: NodeFieldPatch) => void;
   onRemove: () => void;
-  onReflow: () => void;
 }
 
 const TINTS = ['#6f8cff', '#4fd1c5', '#f6ad55', '#f687b3', '#9f7aea', '#68d391'];
 
-export function BubbleToolbar({ bubble, onConfig, onNodeFields, onRemove, onReflow }: BubbleToolbarProps) {
+export function BubbleToolbar({ bubble, onConfig, onNodeFields, onRemove }: BubbleToolbarProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(bubble.label);
   const [agentDraft, setAgentDraft] = useState(bubble.config.agentUri);
@@ -98,10 +97,6 @@ export function BubbleToolbar({ bubble, onConfig, onNodeFields, onRemove, onRefl
         onClick={() => onConfig({ collapsed: !bubble.config.collapsed })}
       >
         {bubble.config.collapsed ? '▢' : '▭'}
-      </button>
-
-      <button type="button" title="Re-space assets around the ring" onClick={onReflow}>
-        ⟳
       </button>
 
       <button type="button" className="toolbar__danger" title="Delete this bubble" onClick={onRemove}>

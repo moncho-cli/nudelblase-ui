@@ -3,6 +3,7 @@ domain: board
 summary: Pointer gestures on a Bubble, converted between screen and board space at the edge.
 code:
   - app/src/board/BubbleView.tsx#BubbleView
+  - app/src/board/AssetView.tsx#AssetView
   - app/src/board/BubbleToolbar.tsx#BubbleToolbar
   - app/src/board/geometry.ts#screenToBoard
   - app/src/board/geometry.ts#boardToScreen
@@ -14,3 +15,6 @@ tests:
   - tests/board-model.test.mjs#adds a bubble, selects it, and moves it
   - tests/board-model.test.mjs#refuses to move a locked bubble
   - tests/board-model.test.mjs#anchors the panel beside the card, not across it
+  - tests/board-model.test.mjs#makes the conversation title bar the grab surface, inverted on hover
+  - tests/board-model.test.mjs#makes the asset body its own grab surface, separate from the Bubble
+  - tests/board-model.test.mjs#lays the assets out on a ring inside the circle, clear of the card

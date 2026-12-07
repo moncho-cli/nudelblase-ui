@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { AssetToolbar } from './board/AssetToolbar.tsx';
 import { BubbleView, type BubbleHandlers } from './board/BubbleView.tsx';
 import { fitCamera, gridStyle, layerTransform, zoomAbout, zoomBy } from './board/camera.ts';
 import { boardBounds, screenToBoard, viewportBounds } from './board/geometry.ts';
@@ -9,7 +10,26 @@ import { useBoard } from './board/useBoard.ts';
 import { useElementSize } from './board/useElementSize.ts';
 import { uploadAssetFile } from './board/uploadStore.ts';
 import { visibleBubbles } from './board/store.ts';
-import type { Bubble } from './board/model.ts';
+import type { Asset, Bubble } from './board/model.ts';
+
+/**
+ * Save an asset's bytes to the user's machine.
+ *
+ * A download is a navigation, not a fetch: pointing an anchor at the asset and
+ * clicking it hands the bytes to the browser's own download machinery, which already
+ * knows about the file name, the media type, cross-origin rules and cancellation.
+ * Fetching the bytes first would mean holding the whole file in memory and rebuilding
+ * every one of those decisions by hand.
+ */
+export function downloadAsset(asset: Asset): void {
+  const anchor = document.createElement('a');
+  anchor.href = asset.uri;
+  anchor.download = asset.label || 'asset';
+  anchor.rel = 'noopener';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
 
 /**
  * The infinite blackboard.
@@ -42,6 +62,12 @@ export function Board() {
   viewportRef.current = viewport;
 
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+
+  // The same value in a ref, because the stable handlers below read it without being
+  // rebuilt on every selection change. A press on an asset has to be told apart from
+  // a press on the Bubble *around* it — see the Bubble's `select` handler. */
+  const selectedAssetRef = useRef<string | null>(null);
+  selectedAssetRef.current = selectedAssetId;
 
   const dragRef = useRef<
     | { kind: 'bubble'; id: string; offsetX: number; offsetY: number }
@@ -83,22 +109,6 @@ export function Board() {
           id: drag.id,
           x: point.x + drag.offsetX,
           y: point.y + drag.offsetY,
-        });
-        return;
-      }
-
-      if (drag?.kind === 'asset') {
-        const bubble = board.objects.find((candidate) => candidate.id === drag.id);
-        if (!bubble) return;
-        const point = boardPoint(event.clientX, event.clientY);
-        const dx = point.x - bubble.x;
-        const dy = point.y - bubble.y;
-        dispatch({
-          type: 'moveAsset',
-          id: drag.id,
-          assetId: drag.assetId,
-          angle: (Math.atan2(dy, dx) * 180) / Math.PI,
-          distance: Math.max(60, Math.hypot(dx, dy)),
         });
         return;
       }
@@ -180,10 +190,18 @@ export function Board() {
   // ---- handlers, stable across camera moves --------------------------------
   const handlers = useMemo<BubbleHandlers>(() => {
     return {
-      select: (id) => {
-        dispatch({ type: 'select', id });
-        setSelectedAssetId(null);
-      },
+        select: (id) => {
+          dispatch({ type: 'select', id });
+          // Clicking the Bubble selects the Bubble *and* clears the asset selection,
+          // so the asset's panel closes when the user moves on to the Bubble.
+          //
+          // Not while an asset is still selected, though: the asset's own pointerdown
+          // fires first and selects it, and this handler then runs on the Bubble
+          // underneath — clearing the very selection that is about to be acted on, so
+          // the panel unmounts before its buttons can be clicked. An asset's press
+          // selects its Bubble, so this costs nothing and keeps the panel alive.
+          if (selectedAssetRef.current === null) setSelectedAssetId(null);
+        },
       dragStart: (id, event) => {
         const bubble = boardRef.current.objects.find((candidate) => candidate.id === id);
         if (!bubble || bubble.config.locked) return;
@@ -198,7 +216,6 @@ export function Board() {
       config: (id, patch) => dispatch({ type: 'configBubble', id, config: patch }),
       nodeFields: (id, patch) => dispatch({ type: 'nodeFields', id, patch }),
       remove: (id) => dispatch({ type: 'removeBubble', id }),
-      reflow: (id) => dispatch({ type: 'reflow', id }),
       send: (id, text) => dispatch({ type: 'message', id, role: 'user', text }),
       asset: {
         select: () => {},
@@ -208,21 +225,36 @@ export function Board() {
     };
   }, [boardPoint, dispatch]);
 
-  // The asset handlers need the current selection, so they are attached
-  // separately rather than folded into the memo above.
-  const assetHandlers = useMemo(
-    () => ({
-      select: (_bubbleId: string, assetId: string) => setSelectedAssetId(assetId),
-      remove: (bubbleId: string, assetId: string) => {
-        dispatch({ type: 'removeAsset', id: bubbleId, assetId });
-        setSelectedAssetId(null);
-      },
-      dragStart: (bubbleId: string, assetId: string) => {
-        dragRef.current = { kind: 'asset', id: bubbleId, assetId };
-      },
-    }),
-    [dispatch],
-  );
+    // The asset handlers need the current selection, so they are attached
+    // separately rather than folded into the memo above.
+    const assetHandlers = useMemo(
+      () => ({
+        select: (_bubbleId: string, assetId: string) => setSelectedAssetId(assetId),
+        remove: (bubbleId: string, assetId: string) => {
+          dispatch({ type: 'removeAsset', id: bubbleId, assetId });
+          setSelectedAssetId(null);
+        },
+        dragStart: (bubbleId: string, assetId: string) => {
+          dragRef.current = { kind: 'asset', id: bubbleId, assetId };
+        },
+      }),
+      [dispatch],
+    );
+
+    // The selected asset's own config panel. Built per Bubble because a panel is
+    // rendered inside the rim of the Bubble that holds the asset, so it inherits that
+    // Bubble's tint and its position in the paint order.
+    const renderAssetPanel = useCallback(
+      (bubble: Bubble) => (asset: Asset) => (
+        <AssetToolbar
+          asset={asset}
+          bubble={bubble}
+          onRemove={() => assetHandlers.remove(bubble.id, asset.id)}
+          onDownload={() => downloadAsset(asset)}
+        />
+      ),
+      [assetHandlers],
+    );
 
   const bubbleHandlers = useMemo<BubbleHandlers>(
     () => ({ ...handlers, asset: assetHandlers }),
@@ -236,12 +268,12 @@ export function Board() {
       const files = Array.from(event.dataTransfer.files ?? []);
       if (files.length === 0) return;
 
-      const point = boardPoint(event.clientX, event.clientY);
-      // An asset has nowhere to hang without a Bubble, so the drop is routed to
-      // the nearest one. Dropping directly onto a Bubble picks that Bubble,
-      // because it is by definition the closest to the drop point.
-      const target = nearestBubble(boardRef.current.objects, point)?.id;
-      if (!target) return;
+        const point = boardPoint(event.clientX, event.clientY);
+        // An asset needs a Bubble to live in, so the drop is routed to the nearest
+        // one. Dropping directly onto a Bubble picks that Bubble, because it is by
+        // definition the closest to the drop point.
+        const target = nearestBubble(boardRef.current.objects, point)?.id;
+        if (!target) return;
 
         for (const file of files) {
           const id = newId('ast');
@@ -307,6 +339,7 @@ export function Board() {
               lod={lod}
               selected={selectedId === bubble.id}
               selectedAssetId={selectedAssetId}
+              assetPanel={renderAssetPanel(bubble)}
               handlers={bubbleHandlers}
             />
           ))}

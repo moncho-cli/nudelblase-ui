@@ -3,17 +3,37 @@ import { memo } from 'react';
 import { AssetView, type AssetHandlers } from './AssetView.tsx';
 import { BubbleToolbar } from './BubbleToolbar.tsx';
 import { ConversationPanel } from './ConversationPanel.tsx';
-import { bubbleBounds } from './geometry.ts';
-import type { Bubble, BubbleConfig, LevelOfDetail } from './model.ts';
+import {
+  RING_TILE,
+  assetSlot,
+  bubbleRadius,
+  cardCorner,
+  cardHeightFor,
+  cardWidthFor,
+  freeArc,
+} from './geometry.ts';
+import type { Asset, Bubble, BubbleConfig, LevelOfDetail } from './model.ts';
 import type { NodeFieldPatch } from './store.ts';
 
 /**
- * One Bubble on the board: the conversation card at its centre, its assets
- * hanging around it on a ring, and the toolbar when it is selected.
+ * One Bubble on the board: a **dotted circle**. The conversation card takes its
+ * top-left and the assets sit on a **ring** around the centre, in the arc the card
+ * leaves free — so the transcript is never buried under the things it produced, and
+ * every icon is genuinely inside the rim rather than in a grid cell whose corner
+ * pokes out of it.
+ *
+ * The circle is sized from the largest of three demands — the ring's spacing, the
+ * card's width, and the floor a readable transcript needs
+ * (`app/src/board/geometry.ts#bubbleRadius`) — so a Bubble with more assets is a
+ * bigger Bubble rather than a crowded one.
+ *
+ * The rim is a dashed outline, never a panel. What the user reads is the conversation
+ * card; the circle only says how far this Bubble's own room reaches, and filling it
+ * would put the transcript in competition with its own background.
  *
  * Three levels of detail, chosen from the camera zoom:
  *   dots    — a single tinted dot per Bubble, for surveying a huge board
- *   compact — the card and unlabelled asset chips, no transcript
+ *   compact — the circle and its icons, no transcript
  *   full    — everything, including the composer
  *
  * Handlers arrive as one stable object so this component can be memoised: a
@@ -25,7 +45,6 @@ export interface BubbleHandlers {
   config: (bubbleId: string, config: Partial<BubbleConfig>) => void;
   nodeFields: (bubbleId: string, patch: NodeFieldPatch) => void;
   remove: (bubbleId: string) => void;
-  reflow: (bubbleId: string) => void;
   send: (bubbleId: string, text: string) => void;
   asset: AssetHandlers;
 }
@@ -35,6 +54,13 @@ interface BubbleViewProps {
   lod: LevelOfDetail;
   selected: boolean;
   selectedAssetId: string | null;
+  /**
+   * The board's config panel for the selected asset. A function of the asset because
+   * the panel is built per Bubble — it is rendered inside the rim, so it inherits
+   * that Bubble's tint and its place in the paint order — and `undefined` when the
+   * board has no panel to offer, which is what keeps this component testable alone.
+   */
+  assetPanel?: (asset: Asset) => React.ReactNode;
   handlers: BubbleHandlers;
 }
 
@@ -43,18 +69,33 @@ function BubbleViewImpl({
   lod,
   selected,
   selectedAssetId,
+  assetPanel,
   handlers,
 }: BubbleViewProps) {
-  const bounds = bubbleBounds(bubble);
-  const width = bounds.maxX - bounds.minX;
+  // The geometry owns the size and every icon's place; this component only draws what
+  // it is handed, so the ring it renders and the ring the maths reasoned about are the
+  // same ring.
+  const count = bubble.assets.length;
+  const radius = bubbleRadius(count, bubble.width);
+  const diameter = Math.round(radius * 2);
+  const cardWidth = cardWidthFor(bubble.width, radius);
+  // The corner, not a bounding-box inset: at half the radius on each axis it sits inside
+  // the rim, where a box corner would have been outside it.
+  const corner = cardCorner(radius);
+  // The arc is *measured* from the card's footprint rather than assumed, so a wide card
+  // narrows the ring's room instead of having its assets laid out underneath it.
+  const arc = freeArc(radius, cardWidth, cardHeightFor(radius));
+
   const { messages } = bubble.conversation;
   const latest = messages[messages.length - 1];
 
   const placement = `translate(${bubble.x}px, ${bubble.y}px) translate(-50%, -50%)`;
-    const tint = { ['--bubble-tint' as string]: bubble.color };
+  const tint = { ['--bubble-tint' as string]: bubble.color };
+
+  const selectedAsset = bubble.assets.find((asset) => asset.id === selectedAssetId);
 
   // At the coarsest level a Bubble is one dot: a board of thousands must render
-  // as thousands of tiny nodes, not thousands of cards.
+  // as thousands of tiny nodes, not thousands of circles.
   if (lod === 'dots') {
     return (
       <div
@@ -75,7 +116,7 @@ function BubbleViewImpl({
       className={`bubble bubble--${lod}${selected ? ' is-selected' : ''}${
         bubble.config.collapsed ? ' is-collapsed' : ''
       }`}
-      style={{ transform: placement, ...tint }}
+      style={{ transform: placement, width: diameter, height: diameter, ...tint }}
       data-bubble-id={bubble.id}
       data-agent-status={bubble.agent.lastStatus}
       onPointerDown={(event) => {
@@ -83,80 +124,113 @@ function BubbleViewImpl({
         handlers.select(bubble.id);
       }}
     >
-      <span
-        className="bubble__ring"
-        style={{ width, height: width, left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
-        aria-hidden="true"
-      />
+      {/* The rim: a dashed circle, nothing more. It is what makes a Bubble read as
+          a Bubble on an otherwise empty board, and it is drawn under everything so
+          the card and the icons sit on the board, not on a filled disc. */}
+      <span className="bubble__ring" aria-hidden="true" />
 
-      {bubble.assets.map((asset) => (
-        <AssetView
-          key={asset.id}
-          asset={asset}
-          bubble={bubble}
-          resolvedUrl={asset.uri}
-          selected={selected && selectedAssetId === asset.id}
-          handlers={handlers.asset}
-        />
-      ))}
-
-      {/* The panel lives inside the card so its `left: 100%` / `top: 50%` resolve
-          against the card itself: the card's right edge and vertical middle, which
-          is what "just beside the Bubble, centred" means. Anchored to the Bubble
-          instead, those percentages would land on the Bubble's own bounds. */}
-      <div className="bubble__card" style={{ width: bubble.width }}>
+      {/* The card and the ring. The card is pinned to the circle's top-left, inside its
+          own inset; the icons are placed from their angles, so their positions are a
+          fact about the list rather than about a CSS flow this component would have to
+          keep in step with the maths. */}
+      <div className="bubble__inner">
+        {/* The title bar is the Bubble's grab surface: a pointer that starts here
+            moves the Bubble. It still selects, so clicking the title keeps working,
+            and a locked Bubble is refused by the reducer. An icon wears a handler of
+            its own and never reaches this one, so an asset can be dragged out. */}
         <div
-          className="bubble__drag-handle"
-          onPointerDown={(event) => {
-            event.stopPropagation();
-            handlers.dragStart(bubble.id, event);
+          className="bubble__card"
+          style={{
+            width: cardWidth,
+            maxHeight: cardHeightFor(radius),
+            left: `calc(50% + ${corner.x}px)`,
+            top: `calc(50% + ${corner.y}px)`,
           }}
-        />
+        >
+          <header
+            className="bubble__head"
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              handlers.select(bubble.id);
+              handlers.dragStart(bubble.id, event);
+            }}
+          >
+            <h2 className="bubble__title">{bubble.label}</h2>
+            <span className="bubble__meta">
+              {count} asset{count === 1 ? '' : 's'}
+              {bubble.config.agentUri && <em className="bubble__agent-dot" title={bubble.config.agentUri} />}
+              {bubble.agent.inFlight && <em className="bubble__pulse" title="agent working" />}
+            </span>
+          </header>
 
-        <header className="bubble__head">
-          <h2 className="bubble__title">{bubble.label}</h2>
-          <span className="bubble__meta">
-            {bubble.assets.length} asset{bubble.assets.length === 1 ? '' : 's'}
-            {bubble.config.agentUri && <em className="bubble__agent-dot" title={bubble.config.agentUri} />}
-            {bubble.agent.inFlight && <em className="bubble__pulse" title="agent working" />}
-          </span>
-        </header>
+          {bubble.config.collapsed && latest && (
+            <p className="bubble__latest" title={latest.text}>
+              {latest.text}
+            </p>
+          )}
 
-        {bubble.config.collapsed && latest && (
-          <p className="bubble__latest" title={latest.text}>
-            {latest.text}
-          </p>
-        )}
+          {!bubble.config.collapsed && lod === 'full' && (
+            <ConversationPanel
+              messages={messages}
+              tint={bubble.color}
+              onSend={(text) => handlers.send(bubble.id, text)}
+            />
+          )}
 
-        {!bubble.config.collapsed && lod === 'full' && (
-          <ConversationPanel
-            messages={messages}
-            tint={bubble.color}
-            onSend={(text) => handlers.send(bubble.id, text)}
-          />
-        )}
+          {!bubble.config.collapsed && lod === 'compact' && latest && (
+            <p className="bubble__latest" title={latest.text}>
+              {latest.text}
+            </p>
+          )}
 
-        {!bubble.config.collapsed && lod === 'compact' && latest && (
-          <p className="bubble__latest" title={latest.text}>
-            {latest.text}
-          </p>
-        )}
+          {bubble.agent.lastError && (
+            <p className="bubble__error" title={bubble.agent.lastError}>
+              agent: {bubble.agent.lastError.slice(0, 60)}
+            </p>
+          )}
 
-        {bubble.agent.lastError && (
-          <p className="bubble__error" title={bubble.agent.lastError}>
-            agent: {bubble.agent.lastError.slice(0, 60)}
-          </p>
-        )}
-
-        {selected && (
+          {selected && (
             <BubbleToolbar
               bubble={bubble}
               onNodeFields={(patch) => handlers.nodeFields(bubble.id, patch)}
               onConfig={(config) => handlers.config(bubble.id, config)}
               onRemove={() => handlers.remove(bubble.id)}
-            onReflow={() => handlers.reflow(bubble.id)}
-          />
-        )}
+            />
+          )}
+        </div>
+
+        {bubble.assets.map((asset, index) => {
+          const slot = assetSlot(index, count, arc, radius);
+          return (
+            <div
+              key={asset.id}
+              className="bubble__slot"
+              // Placed from the angle: `left`/`top` put the slot's top-left, so the
+              // offsets are measured from the circle's centre (50%) and the negative
+              // half-tile back-solves to centring the slot on the point the maths chose.
+              style={{
+                left: `calc(50% + ${slot.x}px - ${RING_TILE / 2}px)`,
+                top: `calc(50% + ${slot.y}px - ${RING_TILE / 2}px)`,
+                width: RING_TILE,
+                height: RING_TILE,
+              }}
+              data-angle={Math.round(slot.angle)}
+            >
+              <AssetView
+                asset={asset}
+                bubble={bubble}
+                resolvedUrl={asset.uri}
+                selected={selected && selectedAssetId === asset.id}
+                handlers={handlers.asset}
+              />
+            </div>
+          );
+        })}
+
+        {/* The asset's own panel, shown for the selected asset only, exactly as the
+            Bubble's is shown for the selected Bubble. It sits outside the card so the
+            card's own clipping cannot hide it. */}
+        {selectedAsset && assetPanel?.(selectedAsset)}
       </div>
     </div>
   );

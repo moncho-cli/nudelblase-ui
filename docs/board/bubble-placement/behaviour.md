@@ -1,62 +1,109 @@
 # Bubble placement
 
-How the assets hanging around a conversation centre get their positions, and how the
-board measures the result.
+What a Bubble looks like, how its assets are arranged inside it, and how the board measures
+the result.
 
-## The polar anchor
+## The Bubble is a circle
 
-`app/src/board/geometry.ts#assetPosition` turns an asset's `angle` and `distance` into a
-point on the plane, relative to the Bubble's centre. Angle `0` points east and grows
-clockwise, which is why the default first asset sits at the top: `ringAngles` starts at
-`-90` rather than `0` (`app/src/board/geometry.ts#ringAngles`).
+A Bubble is drawn as a **circle**. The conversation holds its top-left corner and the assets
+fill the room the conversation leaves, so the thing the user reads and the things it
+produced sit in one shape rather than a card with satellites around it. The conversation
+stays where the eye expects it — top-left — however many assets arrive, because the circle
+grows instead of the contents crowding.
 
-Nothing here mutates the document. Placement is a pure function of the asset and the
-centre, so the same document always draws the same way.
+This replaced a design that hung assets on a ring *outside* the conversation card. The ring
+read well for one asset and badly for many: the arrangement moved outward as the count grew,
+so a Bubble with a dozen assets sprawled across the board with its own conversation lost in
+the middle of the debris. Growing the circle keeps the Bubble one object.
 
-## The ring grows instead of crowding
+## The ring
 
-A fixed radius would overlap assets once enough of them were hanging. So the usable
-circumference is divided by the minimum spacing
-(`app/src/board/model.ts#MIN_ASSET_GAP`) and the radius takes whichever is larger, the
-configured `config.radius` or what the count demands
-(`app/src/board/geometry.ts#ringRadius`). Two assets sit on the inner ring; twenty push
-the ring outward, and the conversation stays uncluttered.
+Assets sit on a **ring** around the circle's centre, in the arc the card leaves free —
+because a circle is not a box, and a grid of cells inside one puts its own corners outside
+the rim. That was the bug this replaced: with cells spanning the bounding box, a cell's outer
+corner reaches `√2 · radius` from the centre, 41% outside the dashed edge, so icons laid out
+from a cell's outer side were drawn on the board rather than in the Bubble.
 
-`app/src/board/geometry.ts#reflowAssets` applies that to the whole set at once: it
-spaces every asset evenly, first at the top, and returns a new array. It is what the
-"Reflow" toolbar action calls, so a hand-dragged arrangement can be tidied back into a
-ring.
+`app/src/board/geometry.ts#ringAngle` gives each asset its angle, clockwise from 12 o'clock,
+evenly spaced across `RING_ARC_START` … `RING_ARC_START + RING_ARC_SPAN` — the free arc,
+which begins well clear of the card's corner and ends well clear of its other side. One asset
+is put at the bottom rather than the centre, because dead centre is the one place on a ring
+that reads as *not* on the ring, and two are put opposite each other.
+
+**Where an asset sits is its index.** There is no coordinate to store, so the arrangement
+cannot disagree with the list: removing the second of three closes the gap because the third
+becomes the second. This is why the document keeps `angle` and `distance` — it is the
+protocol's `Asset`, and the protocol is not the board's to trim — while the board still does
+not read them.
+
+`app/src/board/geometry.ts#assetSlot` turns an angle into an offset from the centre at
+`RING_RADIUS_RATIO` of the radius. `app/src/board/BubbleView.tsx#BubbleView` renders each
+icon in an absolutely positioned slot at that offset — absolute because in any flow the
+geometry's `left`/`top` would simply be ignored.
+
+## The circle is sized from the largest demand
+
+`app/src/board/geometry.ts#bubbleRadius` is the single fact the whole layout hangs off; the
+diameter is twice it (`app/src/board/geometry.ts#bubbleDiameter`). It answers the **largest
+of three demands**:
+
+- **the ring** — `app/src/board/geometry.ts#ringRadius` is the radius at which neighbours a
+  whole `RING_TILE + RING_GAP` apart *along the arc* still fit. The spacing is the cost, so
+  the radius is that clearance divided by the angular step; even spacing is deliberate,
+  because it is the arrangement whose worst pair is farthest apart and so the one that keeps
+  the ring smallest;
+- **the card** — `cardWidthFor` clamps what the card would like to be, between
+  `MIN_CARD_WIDTH` and `MAX_CARD_WIDTH`, so an absurd width cannot inflate the board;
+- **the floor** — `app/src/board/geometry.ts#MIN_RADIUS`, the room a readable transcript
+  needs. Nothing may shrink the circle past it.
+
+So the circle grows for whichever is actually asking: a wide card pulls it out with no assets
+at all, and a busy ring pulls it out under a narrow card.
+
+The card is **anchored at `CARD_ANCHOR_RATIO` of the radius on each axis**, not inset from the
+bounding box. That is not a detail of taste: a box-cornered card put its own corner at
+`√2 · (radius − pad)` from the centre — 480 at a radius of 360 — so it overhung the rim it was
+meant to sit inside. Anchoring at half the radius puts the corner at `0.71 · radius`, and the
+card's *far* corner then lands nearer the centre still, so no card size can poke out.
+
+The card's width and height are both bounded as fractions of the radius
+(`cardWidthFor`, `cardHeightFor`), which is what keeps the arc measurable without a loop
+between the circle and the card it contains.
+
+`app/src/board/geometry.ts#CARD_PAD` is the card's inset from the two edges it is pinned to,
+and `RING_RADIUS_RATIO` is how far out the icons sit — a ratio rather than a distance,
+because it is the rim's clearance that has to hold at every size.
 
 ## Measuring a Bubble
 
-Because assets hang outward, a Bubble occupies more than its conversation card:
+- `app/src/board/geometry.ts#bubbleBounds` — the circle. Assets are inside it, so there is
+  nothing to inflate for and nothing can hang outside.
+- `app/src/board/geometry.ts#boardBounds` — the union of all of them, or `null` for an empty
+  board.
 
-- `app/src/board/geometry.ts#bubbleBounds` — the centre plus every asset's radius,
-  inflated by the asset's own half-size.
-- `app/src/board/geometry.ts#boardBounds` — the union of all of them, or `null` for an
-  empty board.
-
-`null` rather than a zero rectangle is deliberate: "no content" and "content at the
-origin" are different facts, and `fitCamera` needs to tell them apart.
+`null` rather than a zero rectangle is deliberate: "no content" and "content at the origin"
+are different facts, and `fitCamera` needs to tell them apart.
 
 ## Coordinate spaces
 
 Two spaces, and the conversion between them is the only bridge:
 
-- **Board space** — the infinite plane, where Bubbles and assets live.
+- **Board space** — the infinite plane, where Bubbles live.
 - **Screen space** — pixels inside the viewport element.
 
 `app/src/board/geometry.ts#screenToBoard` and
 `app/src/board/geometry.ts#boardToScreen` round-trip exactly. Every pointer interaction
-converts at its edge: a drag reads the pointer in screen space, converts once, and moves
-the Bubble in board space.
+converts at its edge: a drag reads the pointer in screen space, converts once, and moves the
+Bubble in board space.
 
 ## Guarantees
 
-- **Placement is pure and repeatable** — same document, same pixels.
-- **A reflowed ring is evenly spaced and starts at the top**, so repeated reflows do not
-  rotate the arrangement.
-- **Bounds include hanging assets**, so framing a Bubble never cuts its assets off.
+- **The arrangement is a function of the list**, so the same assets always draw the same way.
+- **A Bubble with more assets is a bigger circle**, never a more crowded one, and the circle
+  never shrinks below the base the conversation needs.
+- **The diameter is monotonic in the asset count**, so adding an asset never pulls a Bubble in.
+- **The column count is computed once**, in the geometry, and handed to the grid.
+- **Bounds are the circle**, so framing a Bubble never cuts an asset off.
 - **An empty board has `null` bounds**, not a rectangle at the origin.
 
 ## Proven by

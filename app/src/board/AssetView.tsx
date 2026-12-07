@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 
-import { assetPosition, assetTether } from './geometry.ts';
 import type { Asset, Bubble } from './model.ts';
 
 /**
- * One asset hanging off a Bubble.
+ * One asset, drawn as a tile inside its Bubble's card.
  *
- * The anchor is polar, so the position is derived from the Bubble's centre
- * rather than stored: moving the Bubble carries its assets along with it, which
- * is what "hanging" means. The tether line is drawn along the same ray so it is
- * legible which Bubble an asset belongs to when several overlap.
+ * The tile is a plain box in the card's grid: it neither positions itself nor
+ * draws a line back to the conversation, because it *is* inside the conversation
+ * now. What is left here is the part that is about the asset itself — the media
+ * it renders, its label, and the two things a pointer can do to it.
  */
 export interface AssetHandlers {
   select: (bubbleId: string, assetId: string) => void;
@@ -38,8 +37,6 @@ const SIZE_BY_KIND: Record<Asset['kind'], number> = {
 
 export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: AssetViewProps) {
   const [broken, setBroken] = useState(false);
-  const point = assetPosition(asset, bubble);
-  const tether = assetTether(asset);
   const size = asset.width || SIZE_BY_KIND[asset.kind];
   const url = resolvedUrl ?? asset.uri;
 
@@ -50,30 +47,19 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
   return (
     <div
       className={`asset asset--${asset.kind}${selected ? ' is-selected' : ''}`}
-      style={{
-        transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%)`,
-        ['--asset-tint' as string]: bubble.color,
-      }}
+      style={{ ['--asset-tint' as string]: bubble.color }}
       data-asset-id={asset.id}
       data-source={asset.source}
       title={asset.note ?? asset.uri}
       onPointerDown={(event) => {
+        // The tile answers the pointer alone: without this the press would reach
+        // the card and start a Bubble drag, so the asset could never be pulled
+        // out of the Bubble it sits in.
         event.stopPropagation();
         handlers.select(bubble.id, asset.id);
         handlers.dragStart(bubble.id, asset.id, event);
       }}
     >
-      {/* First child, so the asset's own body paints over it — and, one level up,
-          the card paints over both. Only the span between the two stays visible,
-          which is what makes the line read as a tether rather than a scratch
-          across the card. Length and direction come from the anchor, so drawing
-          it needs no measurement of the card at all. */}
-      <div
-        className="asset__tether"
-        aria-hidden="true"
-        style={{ width: `${tether.length}px`, transform: `rotate(${tether.angle}deg)` }}
-      />
-
       <div className="asset__body">
         {asset.kind === 'image' && !broken ? (
           <img
@@ -88,6 +74,7 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
           <video
             src={url}
             width={size}
+            height={size}
             muted
             loop
             autoPlay
