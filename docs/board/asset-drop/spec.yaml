@@ -12,4 +12,8 @@ code:
 tests:
   - tests/content-store.test.mjs#stores bytes and serves them back with their media type
   - tests/content-store.test.mjs#refuses an id that is not a safe filename
-  - tests/board-model.test.mjs#infers an asset kind from mime type before URI
+    - tests/board-model.test.mjs#infers an asset kind from mime type before URI
+    - tests/board-model.test.mjs#takes the shape the media states, and a per-kind shape when it states none
+    - tests/board-model.test.mjs#never lets a shape become degenerate, however hostile the numbers
+    - tests/board-model.test.mjs#fits every shape inside the square the layout gave it, without escaping
+    - tests/board-model.test.mjs#is applied to the card from the view, not left to CSS

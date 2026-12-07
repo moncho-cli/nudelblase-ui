@@ -13,7 +13,7 @@
  * it gets wrong is the card it is looking at. The first version of this file assumed
  * 50°…310° and put two of three assets under the card.
  */
-import { type Asset, type Bubble, normalizeAssetScale } from './model.ts';
+import { type Asset, type AssetKind, type Bubble, normalizeAssetScale } from './model.ts';
 
 export interface Point {
   x: number;
@@ -338,6 +338,88 @@ export function ringRadius(count: number, arc: Arc, maxTile: number = RING_TILE)
  */
 export function tileSizeFor(scale: number | undefined): number {
   return RING_TILE * normalizeAssetScale(scale);
+}
+
+/**
+ * The shape a card is drawn in, as width ÷ height.
+ *
+ * A square card is a *default*, not a truth: a chart, a screenshot and a portrait are
+ * different shapes, and drawing all three in one box is what makes a board of assets read
+ * as a grid of identical squares rather than as a board of things. Cropping them to fit
+ * (`object-fit: cover`) is worse than either, because a wide chart loses exactly the ends
+ * the trend is read from.
+ *
+ * The ratio comes from the media where the media can say. A recorded intrinsic size
+ * (`asset.width`/`asset.height`) is the producer's own answer, and the loaded element's
+ * natural size is the truth of what is *showing* — an SVG chart states `width`/`height`
+ * that its bytes need not honour, so a measured element outranks a recorded hint.
+ */
+export const MIN_ASSET_ASPECT = 0.5;
+export const MAX_ASSET_ASPECT = 2.4;
+
+/**
+ * What shape to assume when the media itself has not said.
+ *
+ * A guess per *kind* rather than one square for everything: a video is landscape and an
+ * audio player is a thin bar, so defaulting both to 1 draws two things that are visibly
+ * not the shape they are.
+ */
+export const ASSET_ASPECT_BY_KIND: Record<AssetKind, number> = {
+  image: 1,
+  video: 16 / 9,
+  audio: 3,
+  iframe: 4 / 3,
+  // A document is a page: taller than it is wide, which is also what makes a transcript
+  // read as written rather than as a slide.
+  text: 0.78,
+  file: 1,
+  unknown: 1,
+};
+
+/**
+ * Clamp a ratio into the band a card may take.
+ *
+ * A value that is not a ratio at all — zero, negative, `NaN`, an infinity — is answered with
+ * the default square rather than a clamped extreme, because it carries no information about
+ * shape and a wide card would be an invention. A real but extreme ratio *is* information, so
+ * that one is clamped to the band instead of thrown away: a 300:1 strip is still a strip.
+ */
+export function clampAspect(aspect: number): number {
+  if (!Number.isFinite(aspect) || aspect <= 0) return 1;
+  return Math.min(MAX_ASSET_ASPECT, Math.max(MIN_ASSET_ASPECT, aspect));
+}
+
+/**
+ * The shape for an asset, from its own media where it can state one.
+ *
+ * A recorded size of `0` means "unknown" in the model rather than "zero px"
+ * (`nudelblase/model.ts#Asset`), so it is skipped rather than divided by — which would
+ * otherwise hand back an infinity that no card can be drawn in.
+ */
+export function assetAspect(asset: Pick<Asset, 'kind' | 'width' | 'height'>): number {
+  const width = Number(asset.width);
+  const height = Number(asset.height);
+  if (width > 0 && height > 0) return clampAspect(width / height);
+  return clampAspect(ASSET_ASPECT_BY_KIND[asset.kind] ?? 1);
+}
+
+/**
+ * The largest box of `aspect` that fits in a `box` × `box` square.
+ *
+ * The slot a tile occupies stays **square** whatever shape the card in it takes. That is
+ * deliberate and it is what keeps this change small: the ring's spacing, the radius a big
+ * tile needs and the culling box are all solved for a square (`ringRadius`, `radiusForTile`,
+ * `visibleLooseAssets`), and none of them has to learn about ratios. The card is simply
+ * drawn as the biggest rectangle of its own shape that fits the square it was given.
+ */
+export function aspectBox(aspect: number, box: number): { width: number; height: number } {
+  const ratio = clampAspect(aspect);
+  const side = Math.max(0, box);
+  // Longest side against the box, shortest side derived — so a wide card is shorter than it
+  // is wide and a tall one narrower, and both stay inside the square.
+  return ratio >= 1
+    ? { width: Math.round(side), height: Math.round(side / ratio) }
+    : { width: Math.round(side * ratio), height: Math.round(side) };
 }
 
 /** An asset's scale, normalised, for the layout functions that take numbers. */

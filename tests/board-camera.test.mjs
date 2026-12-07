@@ -3,10 +3,12 @@
  * keeps a huge board cheap.
  */
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { boardBounds } from '../app/src/board/geometry.ts';
-import { fitCamera, gridStyle, layerTransform, zoomAbout, zoomBy } from '../app/src/board/camera.ts';
+import { fitCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from '../app/src/board/camera.ts';
+import { BOARD_SURFACE_ATTRIBUTE, panStart } from '../app/src/board/panning.ts';
 import { createBubble, normalizeBoard } from '../app/src/board/factory.ts';
 import { screenToBoard, viewportBounds } from '../app/src/board/geometry.ts';
 import { boardReducer, visibleBubbles } from '../app/src/board/store.ts';
@@ -62,6 +64,109 @@ describe('camera zoom', () => {
     assert.equal(next.y, camera.y);
   });
 });
+
+describe('panning', () => {
+  it('moves the camera opposite the pointer, so the board follows the hand', () => {
+    // Dragging right must carry the board right with the pointer, which means the camera
+    // — the board point at the viewport's centre — moves left.
+    const moved = panBy({ x: 100, y: 200, zoom: 1 }, 30, -40);
+    assert.deepEqual(moved, { x: 70, y: 240, zoom: 1 });
+  });
+
+  it('divides the drag by the zoom, so the board tracks the pointer at every scale', () => {
+    // At 2x, a 100px drag crosses 50 board px. Ignoring the zoom here is what makes a pan
+    // feel like it is sliding at the wrong speed under the cursor.
+    const atTwo = panBy({ x: 0, y: 0, zoom: 2 }, 100, 0);
+    assert.equal(atTwo.x, -50);
+
+    const atHalf = panBy({ x: 0, y: 0, zoom: 0.5 }, 100, 0);
+    assert.equal(atHalf.x, -200);
+  });
+
+  it('returns the same camera for a pointer that did not move', () => {
+    // Reference equality, not deep equality: a zero delta must not churn the document and
+    // re-render the board on every pointermove the browser happens to deliver.
+    const camera = { x: 5, y: 5, zoom: 3 };
+    assert.equal(panBy(camera, 0, 0), camera);
+  });
+
+  it('pans on a middle press wherever it lands, and never deselects', () => {
+    // The whole point of the button: it is navigation, so it means the board even on a
+    // Bubble, an asset or a panel — none of which the user is trying to grab with it.
+    for (const target of [surface(), bubble(), panel()]) {
+      assert.deepEqual(panStart(target, 1), { pan: true, deselect: false });
+    }
+  });
+
+  it('pans on a left press only on the empty surface, and deselects there', () => {
+    // Left is how a Bubble or an asset is grabbed, so a left press on one belongs to it and
+    // must not also drag the board out from under the gesture.
+    assert.deepEqual(panStart(surface(), 0), { pan: true, deselect: true });
+    assert.deepEqual(panStart(bubble(), 0), { pan: false, deselect: false });
+    assert.deepEqual(panStart(panel(), 0), { pan: false, deselect: false });
+  });
+
+  it('ignores a right press, which belongs to the context menu', () => {
+    assert.deepEqual(panStart(surface(), 2), { pan: false, deselect: false });
+    assert.deepEqual(panStart(bubble(), 2), { pan: false, deselect: false });
+  });
+
+  it('treats a press with no element as a press on nothing', () => {
+    // `event.target` is never null in a browser, but the rule must not throw on a target
+    // that cannot be interrogated — a detached node, or a test's stand-in.
+    assert.deepEqual(panStart(null, 0), { pan: false, deselect: false });
+    // A plain object with no `closest` — a node that is not an element at all.
+    assert.deepEqual(panStart({}, 0), { pan: false, deselect: false });
+  });
+
+  it('is wired to the root in the capture phase, so a press on an object still reaches it', async () => {
+    // The rule above is only half the feature, and this is the half that was actually wrong:
+    // every Bubble, asset and panel answers its own `pointerdown` with `stopPropagation()`,
+    // so a handler on the *surface* never sees a press that landed on one — which is why the
+    // middle button used to pan empty board and nothing else. The wiring is asserted here
+    // because a passing `panStart` test says nothing about whether the board asks it.
+    const source = await readFile('app/src/Board.tsx', 'utf8');
+
+    assert.match(
+      source,
+      /onPointerDownCapture=\{onPointerDownSurface\}/,
+      'the gesture must be captured on the root, before the handlers that stop propagation',
+    );
+    assert.doesNotMatch(
+      source,
+      /onPointerDown=\{onPointerDownSurface\}/,
+      'the bubble phase on the surface is the bug this replaced',
+    );
+    assert.match(
+      source,
+      /verdict\.pan/,
+      'the handler must consult the rule rather than decide for itself',
+    );
+    // And the surface must really carry the attribute the rule looks for, or every press
+    // reads as a press on a Bubble and the board stops panning altogether.
+    assert.match(source, new RegExp(`\\[BOARD_SURFACE_ATTRIBUTE\\]`), 'the surface is marked');
+  });
+});
+
+/**
+ * A stand-in for what a press landed on.
+ *
+ * `panStart` reads exactly one thing off the target — whether it is inside the board's own
+ * surface — so the stub answers that question and nothing else. That keeps the test about
+ * the *rule* rather than about a rendered React tree, which is why the rule was worth
+ * extracting from the component in the first place.
+ */
+function targetOnSurface(onSurface) {
+  // Only `closest` is read off a target, so that is the whole stand-in.
+  return {
+    closest: (selector) =>
+      onSurface && selector === `[${BOARD_SURFACE_ATTRIBUTE}]` ? {} : null,
+  };
+}
+
+const surface = () => targetOnSurface(true);
+const bubble = () => targetOnSurface(false);
+const panel = () => targetOnSurface(false);
 
 describe('zoom to fit', () => {
   it('frames every bubble inside the viewport with margin', () => {

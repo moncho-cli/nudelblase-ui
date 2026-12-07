@@ -34,11 +34,18 @@ import {
   lodFor,
 } from '../app/src/board/model.ts';
 import {
+  ASSET_ASPECT_BY_KIND,
   ASSET_PANEL_PULL,
   CARD_PAD,
   LOOSE_TILE,
+  MAX_ASSET_ASPECT,
+  MIN_ASSET_ASPECT,
+  MIN_CARD_WIDTH,
   MIN_RADIUS,
   RING_TILE,
+  aspectBox,
+  assetAspect,
+  clampAspect,
   assetPanelAnchor,
   assetSlot,
   bubbleAt,
@@ -1136,5 +1143,78 @@ describe('board reducer', () => {
 
     const overlapping = { minX: half - 1, minY: -half, maxX: half + 100, maxY: half };
     assert.equal(visibleLooseAssets(board, overlapping).length, 1, 'an overlapping tile is kept');
+  });
+});
+
+describe('asset card shape', () => {
+  it('takes the shape the media states, and a per-kind shape when it states none', () => {
+    // A card is not a square by nature: it is drawn in the shape of what it shows, which is
+    // the difference between a board of things and a grid of identical boxes.
+    assert.equal(assetAspect({ kind: 'image', width: 260, height: 170 }), 260 / 170, 'a wide chart is wide');
+    assert.equal(assetAspect({ kind: 'image', width: 300, height: 600 }), 0.5, 'a portrait is tall');
+
+    // `0` is the model's "unknown", not "zero px", so the recorded size is skipped rather
+    // than divided by — and the kind's own shape stands in.
+    assert.equal(assetAspect({ kind: 'video', width: 0, height: 0 }), ASSET_ASPECT_BY_KIND.video);
+    assert.equal(assetAspect({ kind: 'text', width: 0, height: 0 }), ASSET_ASPECT_BY_KIND.text);
+    assert.ok(ASSET_ASPECT_BY_KIND.video > 1, 'a video is landscape, not square');
+    assert.ok(ASSET_ASPECT_BY_KIND.text < 1, 'a document is a page, taller than wide');
+  });
+
+  it('never lets a shape become degenerate, however hostile the numbers', () => {
+    // Two different failures, answered differently on purpose. A value that is not a ratio at
+    // all — zero, negative, NaN, infinity — carries no information about shape, so it falls
+    // back to the default square rather than inventing one. A real but extreme ratio *is*
+    // information, so it is clamped to the band instead of discarded.
+    for (const nonsense of [0, -4, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.equal(clampAspect(nonsense), 1, `${nonsense} is not a shape, so it gets the default`);
+    }
+    assert.equal(clampAspect(100), MAX_ASSET_ASPECT, 'a very wide but real shape is clamped, not dropped');
+    assert.equal(clampAspect(0.01), MIN_ASSET_ASPECT, 'and so is a very tall one');
+  });
+
+  it('fits every shape inside the square the layout gave it, without escaping', () => {
+    // The slot stays square on purpose: the ring's spacing, the radius a big tile needs and
+    // the culling box are all solved for a square, so the shape is drawn *inside* that box
+    // rather than teaching four pieces of geometry about ratios.
+    for (const box of [RING_TILE, 96, 148, 296]) {
+      for (const aspect of [MIN_ASSET_ASPECT, 0.78, 1, 260 / 170, MAX_ASSET_ASPECT]) {
+        const { width, height } = aspectBox(aspect, box);
+        assert.ok(width <= box && height <= box, `${aspect} in a ${box} box became ${width}x${height}`);
+        assert.ok(width > 0 && height > 0, `${aspect} produced a degenerate box`);
+        // The longest side fills the square, so the card is as big as it can be for its shape.
+        assert.equal(Math.max(width, height), box);
+      }
+    }
+  });
+
+  it('is applied to the card from the view, not left to CSS', async () => {
+    // The maths above proves nothing on its own: `aspect-ratio` cannot express this, because
+    // it is ignored whenever both sides are definite and a card must *fit* its square tile —
+    // so the box has to be solved and applied. A view that stopped doing either would draw
+    // every asset as a square again, and only a look at the rendered page would notice.
+    const view = await readFile('app/src/board/AssetView.tsx', 'utf8');
+
+    assert.match(view, /aspectBox\(aspect/, 'the box must be solved from the shape');
+    assert.match(view, /width: cardBox\.width, height: cardBox\.height/, 'and applied to the card');
+    assert.match(view, /roomToRead \? undefined/, 'except the readable widget, which fills its tile');
+
+    // And the media must not be cropped into whatever box it is given: cropping a chart
+    // discards the ends the trend is read from, which is the bug this replaced.
+    const css = await readStyles();
+    const media = css.match(/\.asset--image \.asset__body img,[\s\S]*?\n\}/)?.[0] ?? '';
+    assert.ok(media, 'the image/video rule must exist');
+    assert.match(media, /object-fit:\s*contain/, 'the whole picture is shown, never cropped');
+    assert.doesNotMatch(media, /object-fit:\s*cover/, 'cover is what turned every asset into a square');
+  });
+
+  it('leaves the layout it was drawn into exactly as it was', () => {
+    // The point of the change is that it is shape-only. The ring unit is what every Bubble's
+    // radius is solved from, so if this moves, every Bubble on the board resizes — which is
+    // the regression this case exists to catch.
+    assert.equal(tileSizeFor(undefined), RING_TILE);
+    assert.equal(tileSizeFor(1), RING_TILE);
+    assert.equal(widestTile([1, 1, 1]), RING_TILE);
+    assert.equal(bubbleRadius(3), bubbleRadius(3, MIN_CARD_WIDTH, RING_TILE));
   });
 });

@@ -61,6 +61,14 @@
   background: rgba(10, 11, 14, 0.9);
 }
 
+/* The card takes the shape of what it shows, and that shape is solved in the view rather
+   than here: `aspect-ratio` is ignored whenever both sides are definite, and a card has to
+   fit the square tile the geometry gave it — which means knowing which of its two sides is
+   the short one. `app/src/board/AssetView.tsx` computes that with
+   `app/src/board/geometry.ts#aspectBox` and sets it inline, as the base rule and the
+   readable override above already do. What is left to this file is that the media fills
+   the card it is given without being cropped. */
+
 .asset[data-readable='yes'] .asset__label {
   position: absolute;
   left: 4px;
@@ -83,7 +91,10 @@
   width: 100%;
   height: 100%;
   border-radius: 7px;
-  object-fit: cover;
+  /* `contain`, not `cover`: the card is already the media's own shape, so a picture fills
+     it exactly — and cropping would throw away the part of a chart the trend is read
+     from. Anything still mismatched letterboxes rather than loses its ends. */
+  object-fit: contain;
 }
 
 .asset--audio .asset__body audio {

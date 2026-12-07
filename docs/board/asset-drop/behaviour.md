@@ -42,6 +42,25 @@ resolve, rather than rendering nothing: an asset that is present in the document
 cannot be fetched is a fact about the world, and hiding it would make a broken asset
 indistinguishable from one that was never added.
 
+## The card takes the shape of what it shows
+
+A card is drawn in the proportions of its media, not in a square
+(`app/src/board/geometry.ts#assetAspect`). A wide chart stays wide, a portrait stays tall,
+and the picture is shown whole — the old rule cropped every image to a square
+(`object-fit: cover`), which on a chart discards exactly the ends the trend is read from.
+
+The shape is *measured* where it can be: a loaded element's natural size outranks the
+`width`/`height` a document records, because an SVG is free to declare a size its drawing
+does not honour. Where the media says nothing, a per-kind shape stands in
+(`app/src/board/geometry.ts#ASSET_ASPECT_BY_KIND`) rather than a square for everything —
+a video is landscape and a document is a page.
+
+What deliberately does **not** change is the layout. The *slot* a tile occupies stays
+square (`app/src/board/geometry.ts#aspectBox`), so the ring's spacing, the radius a large
+tile needs and the culling box are untouched; the card is simply the largest rectangle of
+its own shape that fits the box the geometry already solved for. That containment is
+proved, along with the row of ratios it holds for.
+
 ## Proven by
 
 `tests/content-store.test.mjs` proves the route: bytes go in, the same bytes come back

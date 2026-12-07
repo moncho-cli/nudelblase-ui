@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { TextWidget } from './TextWidget.tsx';
+import { aspectBox, assetAspect, clampAspect, tileSizeFor } from './geometry.ts';
 import { normalizeAssetScale, type Asset, type AssetScale, type Bubble } from './model.ts';
 
 /**
@@ -44,6 +45,32 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
   const url = resolvedUrl ?? asset.uri;
   const scale = normalizeAssetScale(asset.scale);
 
+  /**
+   * The shape the card is drawn in.
+   *
+   * Seeded from whatever the document already states, then replaced by the *measured* size
+   * of the element that actually loaded. The measurement is the one that matters: a recorded
+   * size is a hint a producer may have guessed, and an SVG chart carries a `width`/`height`
+   * its drawing need not honour — so the bytes on screen outrank the hint about them. If the
+   * media never says (a broken tile, a kind with no intrinsic size) the seed stands and the
+   * card keeps a shape rather than collapsing.
+   */
+  const [aspect, setAspect] = useState(() => assetAspect(asset));
+
+  // A different asset is a different shape; nothing about the last one should linger.
+  useEffect(() => setAspect(assetAspect(asset)), [asset.id, asset.width, asset.height]);
+
+  const measure = (naturalWidth: number, naturalHeight: number) => {
+    if (naturalWidth > 0 && naturalHeight > 0) setAspect(clampAspect(naturalWidth / naturalHeight));
+  };
+
+  // The card's own box, solved here rather than left to CSS. `aspect-ratio` cannot do it:
+  // it is ignored whenever both sides are definite, and a card has to *fit* the square tile
+  // the geometry gave it — which means knowing which side is the short one, and that is
+  // arithmetic. `aspectBox` is that arithmetic, and the base rule's inset (`- 18px`) is what
+  // the shape is solved against so a wide card is no taller than the plain icon it replaces.
+  const cardBox = aspectBox(aspect, tileSizeFor(scale) - 18);
+
   // A tile is only worth fetching a document into once it is big enough to read one in.
   // A 1x tile is an icon whatever it holds, so the bytes stay unfetched until a scale
   // makes them worth it — see `app/src/board/TextWidget.tsx`.
@@ -57,8 +84,12 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
     <div
       className={`asset asset--${asset.kind}${selected ? ' is-selected' : ''}`}
       data-readable={roomToRead ? 'yes' : 'no'}
-      style={{ ['--asset-tint' as string]: bubble.color }}
-      data-asset-id={asset.id}
+      style={{
+        ['--asset-tint' as string]: bubble.color,
+        // The shape as data, for anything that wants to read it, and the box itself below.
+        ['--asset-aspect' as string]: String(aspect),
+      }}
+        data-asset-id={asset.id}
       data-source={asset.source}
       title={asset.note ?? asset.uri}
       onPointerDown={(event) => {
@@ -70,7 +101,12 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
         handlers.dragStart(bubble.id, asset.id, event);
       }}
     >
-      <div className="asset__body">
+      <div
+        className="asset__body"
+        // A readable widget fills its tile and scrolls its own content, so it is the one case
+        // that keeps the full square; everything else takes the shape of what it shows.
+        style={roomToRead ? undefined : { width: cardBox.width, height: cardBox.height }}
+      >
         {asset.kind === 'text' ? (
           // A document is its contents, so it is shown rather than described. The
           // `width`/`height` hints are deliberately ignored here: they describe the
@@ -81,6 +117,10 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
             src={url}
             alt={asset.label}
             draggable={false}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              measure(image.naturalWidth, image.naturalHeight);
+            }}
             onError={() => setBroken(true)}
           />
         ) : asset.kind === 'video' && !broken ? (

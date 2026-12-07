@@ -7,7 +7,11 @@ code:
   - app/src/board/camera.ts#fitCamera
   - app/src/board/camera.ts#layerTransform
   - app/src/board/camera.ts#gridStyle
+  - app/src/board/camera.ts#panBy
   - app/src/board/camera.ts#Viewport
+  - app/src/board/panning.ts#panStart
+  - app/src/board/panning.ts#PanStart
+  - app/src/board/panning.ts#BOARD_SURFACE_ATTRIBUTE
   - app/src/board/model.ts#Camera
   - app/src/board/model.ts#LevelOfDetail
   - app/src/board/model.ts#lodFor
@@ -24,12 +28,22 @@ tests:
   - tests/board-camera.test.mjs#clamps zoom to the configured range
   - tests/board-camera.test.mjs#returns the same camera when the zoom is already at the clamp
   - tests/board-camera.test.mjs#zooms about the viewport centre for a button press
+  - tests/board-camera.test.mjs#moves the camera opposite the pointer, so the board follows the hand
+  - tests/board-camera.test.mjs#divides the drag by the zoom, so the board tracks the pointer at every scale
+  - tests/board-camera.test.mjs#returns the same camera for a pointer that did not move
+  - tests/board-camera.test.mjs#pans on a middle press wherever it lands, and never deselects
+  - tests/board-camera.test.mjs#pans on a left press only on the empty surface, and deselects there
+  - tests/board-camera.test.mjs#ignores a right press, which belongs to the context menu
+  - tests/board-camera.test.mjs#treats a press with no element as a press on nothing
   - tests/board-camera.test.mjs#frames every bubble inside the viewport with margin
   - tests/board-camera.test.mjs#never magnifies past 100% for a single small bubble
   - tests/board-camera.test.mjs#falls back to a neutral camera for an empty board or zero viewport
   - tests/board-camera.test.mjs#centres the camera point in the viewport and scales by zoom
   - tests/board-camera.test.mjs#scales the grid with the camera so it does not shimmer
   - tests/board-camera.test.mjs#mounts only the bubbles the viewport can see
-  - tests/board-camera.test.mjs#brings a far bubble into view once the camera pans to it
+    - tests/board-camera.test.mjs#brings a far bubble into view once the camera pans to it
+    - tests/board-camera.test.mjs#pans on a middle press wherever it lands, and never deselects
+    - tests/board-camera.test.mjs#pans on a left press only on the empty surface, and deselects there
+    - tests/board-camera.test.mjs#is wired to the root in the capture phase, so a press on an object still reaches it
   - tests/board-model.test.mjs#chooses level of detail from zoom
   - tests/board-model.test.mjs#clamps and reports the zoom range

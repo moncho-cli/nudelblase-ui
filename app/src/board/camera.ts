@@ -54,6 +54,26 @@ export function zoomBy(
 }
 
 /**
+ * Move the camera by a **screen-space** delta — the pointer travelled `dx`, `dy` px.
+ *
+ * The delta is divided by the zoom because the camera is a point in *board* space. At 2x,
+ * dragging 100 screen px crosses 50 board px, and a pan that ignored the zoom would slide
+ * the board at a different speed than the pointer that is dragging it — the one thing that
+ * makes a pan feel broken rather than responsive.
+ *
+ * The sign is the dragging hand's: moving the pointer right (a positive `dx`) carries the
+ * board right with it, which means the camera — the board point at the viewport's centre —
+ * moves left.
+ *
+ * A zero delta returns the *same* camera rather than an equal one, so a pointer that has
+ * not actually moved does not churn the document.
+ */
+export function panBy(camera: Camera, dx: number, dy: number): Camera {
+  if (dx === 0 && dy === 0) return camera;
+  return { x: camera.x - dx / camera.zoom, y: camera.y - dy / camera.zoom, zoom: camera.zoom };
+}
+
+/**
  * A camera that frames `bounds` with a margin, never exceeding 1 so a single
  * small Bubble does not fill the screen at absurd magnification.
  */

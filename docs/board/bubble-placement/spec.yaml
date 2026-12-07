@@ -14,8 +14,14 @@ code:
   - app/src/board/geometry.ts#freeArc
   - app/src/board/geometry.ts#overlaps
   - app/src/board/geometry.ts#MAX_CARD_HEIGHT
-  - app/src/board/geometry.ts#tileSizeFor
-  - app/src/board/geometry.ts#widestTile
+    - app/src/board/geometry.ts#tileSizeFor
+    - app/src/board/geometry.ts#widestTile
+    - app/src/board/geometry.ts#assetAspect
+    - app/src/board/geometry.ts#aspectBox
+    - app/src/board/geometry.ts#clampAspect
+    - app/src/board/geometry.ts#ASSET_ASPECT_BY_KIND
+    - app/src/board/geometry.ts#MIN_ASSET_ASPECT
+    - app/src/board/geometry.ts#MAX_ASSET_ASPECT
   - app/src/board/geometry.ts#radiusForTile
   - app/src/board/geometry.ts#TILE_CLEARANCE
   - app/src/board/geometry.ts#RING_TILE
@@ -47,4 +53,8 @@ tests:
   - tests/board-model.test.mjs#bounds a Bubble by its circle, since the assets are inside it
   - tests/board-model.test.mjs#round-trips a point between board and screen space
   - tests/board-model.test.mjs#reports board bounds that contain the card and its assets, and null when empty
-  - tests/board-model.test.mjs#anchors the panel beside the card, not across it
+    - tests/board-model.test.mjs#anchors the panel beside the card, not across it
+    - tests/board-model.test.mjs#takes the shape the media states, and a per-kind shape when it states none
+    - tests/board-model.test.mjs#never lets a shape become degenerate, however hostile the numbers
+    - tests/board-model.test.mjs#fits every shape inside the square the layout gave it, without escaping
+    - tests/board-model.test.mjs#leaves the layout it was drawn into exactly as it was

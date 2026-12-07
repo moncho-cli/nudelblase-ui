@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssetToolbar } from './board/AssetToolbar.tsx';
 import { LooseAssetView } from './board/LooseAssetView.tsx';
 import { BubbleView, type BubbleHandlers } from './board/BubbleView.tsx';
-import { fitCamera, gridStyle, layerTransform, zoomAbout, zoomBy } from './board/camera.ts';
+import { fitCamera, gridStyle, layerTransform, panBy, zoomAbout, zoomBy } from './board/camera.ts';
 import { boardBounds, bubbleAt, screenToBoard, viewportBounds } from './board/geometry.ts';
 import { createAsset, newId } from './board/factory.ts';
 import { mockBubbleInput } from './board/mockPaths.ts';
+import { BOARD_SURFACE_ATTRIBUTE, panStart } from './board/panning.ts';
 import { useAgentPolling } from './board/useAgentPolling.ts';
 import { useBoard } from './board/useBoard.ts';
 import { useElementSize } from './board/useElementSize.ts';
@@ -96,11 +97,37 @@ export function Board() {
   }, []);
 
   // ---- pointer gestures ----------------------------------------------------
+  /**
+   * Beginning a gesture. Reached in the **capture** phase, on the board root.
+   *
+   * Both of those are load-bearing. A Bubble, an asset and every panel answer their own
+   * `pointerdown` with `stopPropagation()`, so a handler on the surface never sees a press
+   * that landed on anything — which is exactly what the middle button has to do, since it
+   * is navigation and means the board whatever is under it. Capturing at the root runs
+   * before those handlers, so the button is offered the press first; the rule that decides
+   * what to do with it is `app/src/board/panning.ts#panStart`, kept pure so it can be
+   * proved without a rendered tree.
+   */
   const onPointerDownSurface = useCallback(
     (event: React.PointerEvent) => {
-      if (event.button !== 0 && event.button !== 1) return;
-      if (event.button === 0) dispatch({ type: 'select', id: null });
+      const verdict = panStart(event.target, event.button);
+      if (!verdict.pan) return;
+
+      // A middle press belongs to the board and nothing else, so it is stopped here before
+      // it reaches whatever is under the pointer: a Bubble's own handler answers
+      // `pointerdown` by starting a drag of *itself*, and a middle-drag across a title bar
+      // would otherwise move the Bubble instead of the space. `preventDefault` suppresses
+      // the browser's middle-click autoscroll, which would fight the pan for the pointer.
+      if (event.button === 1) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+
+      if (verdict.deselect) dispatch({ type: 'select', id: null });
       panRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      // Captured on the board root rather than on whatever was hit, which is what makes the
+      // pan survive the pointer leaving a Bubble — and what keeps that Bubble from being
+      // handed a `pointerup` for a gesture it never began.
       event.currentTarget.setPointerCapture(event.pointerId);
     },
     [dispatch],
@@ -135,11 +162,16 @@ export function Board() {
 
       const pan = panRef.current;
       if (!pan || pan.pointerId !== event.pointerId) return;
-      const dx = (event.clientX - pan.x) / camera.zoom;
-      const dy = (event.clientY - pan.y) / camera.zoom;
+
+      // The maths is the camera module's (`panBy`), so the screen-to-board conversion that
+      // makes the board follow the pointer at every zoom is proved once rather than
+      // re-derived here. This handler only tracks where the pointer was.
+      const dx = event.clientX - pan.x;
+      const dy = event.clientY - pan.y;
       pan.x = event.clientX;
       pan.y = event.clientY;
-      dispatch({ type: 'camera', x: camera.x - dx, y: camera.y - dy });
+      const moved = panBy(camera, dx, dy);
+      if (moved !== camera) dispatch({ type: 'camera', x: moved.x, y: moved.y });
     },
     [board.objects, boardPoint, dispatch],
   );
@@ -406,10 +438,25 @@ export function Board() {
   const transform = layerTransform(camera, viewport);
   const grid = gridStyle(camera, viewport, config.gridSize);
 
+  // The board root is the whole gesture region, and it answers in the capture phase: a
+  // Bubble, an asset and every panel stop their own `pointerdown`, so this is the one place
+  // a press is seen whichever of them it landed on. The move, up and cancel handlers sit
+  // here too rather than on the surface below, because capturing the pointer retargets its
+  // moves to the capturing element — a move handler further down the tree, on a Bubble the
+  // pointer has already left, would never fire.
   return (
-    <div className="board" ref={surfaceRef}>
+    <div
+      className="board"
+      ref={surfaceRef}
+      onPointerDownCapture={onPointerDownSurface}
+      onPointerMove={onPointerMoveSurface}
+      onPointerUp={(event) => endGesture(event)}
+      onPointerCancel={endGesture}
+      onContextMenu={(event) => event.preventDefault()}
+    >
       <div
         className="board__surface"
+        {...{ [BOARD_SURFACE_ATTRIBUTE]: '' }}
         style={{
           backgroundImage: config.showGrid
             ? 'radial-gradient(circle, var(--board-line) 1px, transparent 1px)'
@@ -417,21 +464,16 @@ export function Board() {
           backgroundSize: grid.backgroundSize,
           backgroundPosition: grid.backgroundPosition,
         }}
-        onPointerDown={onPointerDownSurface}
-        onPointerMove={onPointerMoveSurface}
-            onPointerUp={(event) => endGesture(event)}
-            onPointerCancel={endGesture}
-          onDoubleClick={(event) => {
-            const point = boardPoint(event.clientX, event.clientY);
-            dispatch({
-              type: 'addBubble',
-              input: mockBubbleInput(point, { origin: window.location.origin }),
-              id: newId('bub'),
-            });
-          }}
+        onDoubleClick={(event) => {
+          const point = boardPoint(event.clientX, event.clientY);
+          dispatch({
+            type: 'addBubble',
+            input: mockBubbleInput(point, { origin: window.location.origin }),
+            id: newId('bub'),
+          });
+        }}
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => onDrop(event)}
-        onContextMenu={(event) => event.preventDefault()}
       >
         <div className="board__layer" style={{ transform }}>
           {loose.map((asset) => (
