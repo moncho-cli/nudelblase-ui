@@ -156,6 +156,26 @@ describe('geometry', () => {
   });
 });
 
+describe('board chrome', () => {
+  it('keeps the board unselectable but leaves text fields selectable', async () => {
+    // Dragging the board pans the camera. If the browser were allowed to select text
+    // as the pointer swept, a pan would smear a highlight through every Bubble's
+    // transcript instead. The rule ships in CSS, so the proof reads what ships; the
+    // composer and the toolbar inputs must opt back in or they cannot be edited.
+    const css = await readFile('app/src/styles.css', 'utf8');
+
+    const body = css.match(/\nbody \{([^}]*)\}/)?.[1] ?? '';
+    assert.ok(body, 'the body rule must exist');
+    assert.match(body, /user-select:\s*none/, 'the board must not select text on drag');
+    assert.match(body, /-webkit-user-select:\s*none/, 'and not on WebKit either');
+
+    const fields = css.match(/\ninput,\s*\ntextarea \{([^}]*)\}/)?.[1] ?? '';
+    assert.ok(fields, 'there must be a rule re-enabling selection in text fields');
+    assert.match(fields, /user-select:\s*text/, 'text fields must stay selectable');
+    assert.match(fields, /-webkit-user-select:\s*text/, 'and on WebKit either');
+  });
+});
+
 describe('factory', () => {
   it('normalises a partial document instead of throwing', () => {
     const board = normalizeBoard({

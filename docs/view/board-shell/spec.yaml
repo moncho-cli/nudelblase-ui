@@ -12,3 +12,4 @@ code:
 tests:
   - tests/board-camera.test.mjs#mounts only the bubbles the viewport can see
   - tests/board-camera.test.mjs#brings a far bubble into view once the camera pans to it
+  - tests/board-model.test.mjs#keeps the board unselectable but leaves text fields selectable

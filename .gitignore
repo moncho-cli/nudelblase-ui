@@ -1,0 +1,13 @@
+node_modules/
+dist/
+data/
+agent/
+*.log
+.DS_Store
+
+# moncho-cli's own project credentials: live API keys, never committed.
+.env.moncho
+.moncho/
+.moncho.clipboard.*
+
+

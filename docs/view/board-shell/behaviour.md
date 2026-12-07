@@ -36,7 +36,17 @@ feeling like one surface rather than a thousand DOM nodes being nudged.
 - **The document is the single source of truth for what is on screen**; the React tree
   follows it rather than duplicating it.
 
+## The board is dragged, not read
+
+The board surface is where a drag pans the camera, so the browser's own text selection is
+switched off on the document (`app/src/styles.css`). Left on, a pan would sweep a highlight
+through every Bubble's transcript as the pointer crossed it, which fights the gesture the
+surface exists for. Text fields opt back in, so the composer and the toolbar's inputs stay
+editable — the rule is on the whole document, and only the controls that are meant to be
+typed into undo it.
+
 ## Proven by
 
 The culling cases in `tests/board-camera.test.mjs`; the shell itself is proven by the
-build and by the served-page smoke check.
+build and by the served-page smoke check; the unselectable surface by
+`tests/board-model.test.mjs`.

@@ -53,14 +53,19 @@ Two things have to be true and **neither is automatic**:
 
 ### Start the server
 
-Detached, inside the already-running container:
+Detached, inside the already-running container, **supervised** so it stays up:
 
 ```bash
-docker exec -d $(docker ps -q --filter label=moncho.workspace) sh -c 'cd /app && npm run build && npm run serve'
+docker exec -d $(docker ps -q --filter label=moncho.workspace) sh -c 'cd /app && npm run build && npm run supervise'
 ```
 
 `npm run build` is included because `dist/` is gitignored: after a fresh clone or a
 rebuild of the image there is no view to serve until it has been built once.
+
+`npm run supervise` runs `api/supervise.js`, which starts `api/server.js` and starts it
+again if it ever exits — so a crash, a stray signal or an accidental `kill` does not leave
+the board dark. `npm run serve` is the plain foreground server, right for `npm run dev`;
+`npm run supervise` is the one to leave running in the container.
 
 ### Reach it from the host
 

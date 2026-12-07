@@ -16,7 +16,7 @@ A nudelblase is a positioned node with three parts:
 ```jsonc
 {
   "id": "nud_3f9a1c",
-  "version": "1.1.0",          // the project semver this was written against
+  "version": "1.1.1",          // the project semver this was written against
 
   "type": "group",             // JSON Canvas: a nudelblase is a container node
   "x": -120, "y": 480,         // JSON Canvas: where it sits on an infinite plane

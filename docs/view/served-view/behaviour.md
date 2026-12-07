@@ -29,6 +29,21 @@ mirrors a real build's shape.
 Same reasoning as the wire protocol: the behaviour that matters is what the caller may rely
 on, and it should not require a particular machine state to observe.
 
+## Staying served
+
+Serving once is not the same as staying served. `api/server.js` is a plain process, and
+nothing in the container restarts it: the image's entrypoint is the agent's own — appended
+by `moncho-cli` after the Monchofile's instructions, which may not declare a `CMD` or
+`ENTRYPOINT` — so no project process is started at container boot at all. That leaves the
+board one crash, one stray signal or one accidental `kill` away from going dark.
+
+`api/supervise.js` closes that gap: it starts `api/server.js` and starts it again whenever
+it exits. It is an entry point rather than a module — it exports nothing, like
+`app/src/main.tsx` — so `npm run supervise` is how it is run, and `npm run serve` stays the
+plain foreground server that `npm run dev` wants. The proof is
+`tests/server-supervisor.test.mjs`, which starts the supervisor, kills the server it owns,
+and requires the port to be served again by a fresh process.
+
 ## Why this is worth a spec of its own
 
 Every other capability in this project is proved by an assertion about a value. This one is

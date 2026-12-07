@@ -16,7 +16,8 @@ tests/
   board-persistence.test.mjs    <- GET/PUT /api/board, disk, normalisation
   agent-roundtrip.test.mjs      <- the agent wire protocol over real HTTP
   agent-scheduling.test.mjs     <- which Bubble is due to be pinged
-  static-serving.test.mjs       <- the shell, its assets and the SPA fallback
+    static-serving.test.mjs       <- the shell, its assets and the SPA fallback
+    server-supervisor.test.mjs    <- the server is restarted if it exits
   nudelblase-protocol.test.mjs  <- the protocol: version, the config split, channels
   nudelblase-exchange.test.mjs  <- the reply shape and the merge rules
   nudelblase-validate.test.mjs  <- the shipped validator: what conforms, what does not

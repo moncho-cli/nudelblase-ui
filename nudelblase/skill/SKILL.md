@@ -11,7 +11,7 @@ shaped like this:
 ```jsonc
 {
   "id": "bub_a1b2c3d4",
-  "version": "1.1.0",          // the protocol version it was written against
+  "version": "1.1.1",          // the protocol version it was written against
   "type": "group",             // JSON Canvas node type — always `group`
   "x": 120, "y": -80,          // where it sits on the infinite plane
   "width": 320, "height": 220, // its extent
