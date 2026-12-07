@@ -36,6 +36,16 @@ export interface CachedBytes {
   /** A file name to save under, when the producing peer gave one. */
   name: string;
   storedAt: number;
+  /**
+   * Whether these bytes are text this view can render, decided once when they were stored.
+   *
+   * Here rather than re-derived per render because the answer is a property of the *bytes*: an
+   * agent's extensionless byte route can say nothing about them, so the decision costs a small
+   * read of the file's own opening — and paying that on every tick would be the poll's work, not
+   * the render's. `undefined` means "not decided yet", which is a legacy entry written before
+   * this was recorded; the reader decides then and stores the answer.
+   */
+  text?: boolean;
 }
 
 /**
@@ -73,8 +83,19 @@ export function byteSource(
 }
 
 /** The bytes our own fetch produced, whatever the peer called them. */
-export function cachedBytes(key: string, blob: Blob, { mediaType = '', name = '' } = {}): CachedBytes {
-  return { key, blob, mediaType: mediaType || blob.type || 'application/octet-stream', name, storedAt: Date.now() };
+export function cachedBytes(
+  key: string,
+  blob: Blob,
+  { mediaType = '', name = '', text }: { mediaType?: string; name?: string; text?: boolean } = {},
+): CachedBytes {
+  return {
+    key,
+    blob,
+    mediaType: mediaType || blob.type || 'application/octet-stream',
+    name,
+    storedAt: Date.now(),
+    ...(text === undefined ? {} : { text }),
+  };
 }
 
 /** The subset of the store the caller uses, so a test can pass its own. */

@@ -30,8 +30,10 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
   clamp,
+  drawableKind,
   inferAssetKind,
   lodFor,
+  readableScale,
 } from '../app/src/board/model.ts';
 import {
   ASSET_ASPECT_BY_KIND,
@@ -657,10 +659,16 @@ describe('geometry', () => {
     // tile is big enough to read it, since a ring mounts assets at every zoom level.
     const view = await readFile('app/src/board/AssetView.tsx', 'utf8');
     assert.match(view, /<TextWidget url=\{url\} active=\{roomToRead\}/, 'a text asset renders the widget');
-    assert.match(view, /roomToRead = scale >= 2/, 'fetched only once the tile is readable');
+    // Readable is "a text tile that is big enough", not "any big tile": only a text tile is
+    // marked `data-readable`, which is what makes it fill its slot and scroll its own contents
+    // rather than draw a small card. An image at 4x is still an image.
+    assert.match(view, /roomToRead = drawAs === 'text' && scale >= 2/, 'fetched only once the tile is readable');
 
     const widget = await readFile('app/src/board/TextWidget.tsx', 'utf8');
-    assert.match(widget, /if \(!active \|\| !url\) return;/, 'no fetch until it is worth fetching');
+    assert.match(widget, /if \(!active\) return;/, 'no fetch until it is worth fetching');
+    // Bytes the board already holds are shown rather than fetched again — the path a peeked
+    // agent asset takes, and what lets a reload draw from the store instead of asking the peer.
+    assert.match(widget, /if \(blob\) \{/, 'bytes in hand are rendered, not re-fetched');
 
     // Nothing on the render path may build HTML: a parse tree walked into elements is what
     // makes text from another peer safe by construction. The clone walks it, which is why
@@ -1244,6 +1252,27 @@ describe('asset card shape', () => {
     }
     assert.equal(clampAspect(100), MAX_ASSET_ASPECT, 'a very wide but real shape is clamped, not dropped');
     assert.equal(clampAspect(0.01), MIN_ASSET_ASPECT, 'and so is a very tall one');
+  });
+
+  it('draws a document the agent attached at a readable size, since it states no scale', () => {
+    // The live case: an agent answers with a text asset and no `scale`, because `scale` is this
+    // board's own vocabulary and an agent cannot know which steps it offers (§1.2). Drawn at the
+    // 1x default it is a three-letter glyph — the file the user asked for, fetched and perfectly
+    // readable, showing as `txt`. The ring sizes the tile by what is *drawn*
+    // (`app/src/board/geometry.ts#tileScale`), so lifting the scale is what makes room for it.
+    const document = { kind: 'text', uri: 'coso1.txt', source: 'agent' };
+    assert.equal(readableScale(document), 2, 'a document with no scale is drawn readable');
+    assert.equal(drawableKind(document), 'text', 'and an unknown kind falls back to what the URI says');
+
+    // A stated step is the producer's own word, and a view has no business overruling it — even
+    // when it means a small document, which is a choice the producer is allowed to make.
+    assert.equal(readableScale({ ...document, scale: 1 }), 1, 'a stated 1x is honoured');
+    assert.equal(readableScale({ ...document, scale: 4 }), 4, 'and so is a stated 4x');
+
+    // Only a document is lifted. A picture says what it is at any size, so growing one would
+    // rearrange a board for no gain — and a `document` kind no view knows is still a `.txt`.
+    assert.equal(readableScale({ kind: 'image', uri: 'chart.png', source: 'agent' }), 1);
+    assert.equal(readableScale({ kind: 'document', uri: 'list.md', source: 'agent' }), 2);
   });
 
   it('fits every shape inside the square the layout gave it, without escaping', () => {

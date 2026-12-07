@@ -36,7 +36,9 @@ import {
   type ConversationMessage,
   type LooseAsset,
   type MessageRole,
-  type NudelblaseRequest,
+  type NudelblaseQuery,
+  type QueryContent,
+  type QueryMatch,
 } from './model.ts';
 import { PROTOCOL_VERSION_STRING } from '../../../nudelblase/protocol.ts';
 
@@ -231,25 +233,27 @@ export function normalizeState(input: Partial<NudelblaseState> | undefined): Nud
 }
 
 /**
- * A request off disk, as the protocol defines it (§6).
+ * A query off disk, as the protocol defines it (§6).
  *
- * Read leniently, like every other boundary: a request missing a part is filled to a
- * workable one rather than dropped, because dropping it would leave an agent waiting for
- * something the holder silently threw away. `kind` and `state` fall back to the protocol's
- * starting point — a `fetch` the holder has not acted on yet.
+ * Read leniently, like every other boundary: a query missing a part is filled to a workable
+ * one rather than dropped, because dropping it would leave an agent waiting for something the
+ * holder silently threw away. `kind` and `state` fall back to the protocol's starting point —
+ * a `fetch` the holder has not acted on yet.
  *
- * An *id* is the one thing that cannot be defaulted: it is the merge key, so a request
- * without one is discarded rather than given a fresh id on every load.
+ * An *id* is the one thing that cannot be defaulted: it is the merge key, so a query without
+ * one is discarded rather than given a fresh id on every load.
  */
-export function normalizeRequest(input: Partial<NudelblaseRequest>): NudelblaseRequest | null {
+export function normalizeQuery(input: Partial<NudelblaseQuery>): NudelblaseQuery | null {
   const id = typeof input?.id === 'string' ? input.id.trim() : '';
   if (!id) return null;
 
-  const kind = input.kind === 'branch' ? 'branch' : 'fetch';
+  const kind = input.kind === 'branch' ? 'branch' : input.kind === 'match' ? 'match' : 'fetch';
   const state =
     input.state === 'fulfilled' || input.state === 'refused' || input.state === 'unreachable'
       ? input.state
       : 'requested';
+  const deliver =
+    input.deliver === 'upload' || input.deliver === 'content' ? input.deliver : undefined;
 
   return {
     id,
@@ -257,7 +261,46 @@ export function normalizeRequest(input: Partial<NudelblaseRequest>): NudelblaseR
     state,
     ...(typeof input.why === 'string' ? { why: input.why } : {}),
     ...(typeof input.uri === 'string' ? { uri: input.uri } : {}),
+    ...(typeof input.pattern === 'string' ? { pattern: input.pattern } : {}),
+    // §6.1's default is `asset`, so leaving it out is the same as naming it. Only the two
+    // spellings that actually change what the holder does are recorded.
+    ...(deliver ? { deliver } : {}),
+    ...(typeof input.uploadUri === 'string' ? { uploadUri: input.uploadUri } : {}),
+    ...(input.content ? { content: normalizeQueryContent(input.content) } : {}),
     ...(typeof input.detail === 'string' ? { detail: input.detail } : {}),
+  };
+}
+
+/**
+ * A §6.3 `content`, carried through with only its own members kept.
+ *
+ * Rebuilt rather than spread, and every member checked for the type §6.3 gives it: this is
+ * the holder's answer, and an answer that survives a save/load round trip has to be the same
+ * answer. An unrecognised key is dropped rather than carried, so a hand-edited document cannot
+ * smuggle something arbitrary into what a view treats as an answer.
+ */
+export function normalizeQueryContent(input: QueryContent): QueryContent {
+  const matches = Array.isArray(input.matches)
+    ? input.matches
+        .filter(
+          (match): match is QueryMatch =>
+            Boolean(match) && typeof match.uri === 'string' && match.uri.length > 0,
+        )
+        .map((match) => ({
+          uri: match.uri,
+          ...(typeof match.label === 'string' ? { label: match.label } : {}),
+          ...(typeof match.kind === 'string' ? { kind: match.kind } : {}),
+          ...(Number.isFinite(match.bytes) ? { bytes: match.bytes } : {}),
+          ...(typeof match.line === 'string' ? { line: match.line } : {}),
+        }))
+    : undefined;
+
+  return {
+    ...(typeof input.contentType === 'string' ? { contentType: input.contentType } : {}),
+    ...(typeof input.base64 === 'string' ? { base64: input.base64 } : {}),
+    ...(Number.isFinite(input.bytes) ? { bytes: input.bytes } : {}),
+    ...(typeof input.text === 'string' ? { text: input.text } : {}),
+    ...(matches ? { matches } : {}),
   };
 }
 
@@ -288,9 +331,9 @@ export function normalizeBubble(input: LegacyBubble): Bubble {
     // there is nothing here to default — absent means no agent has said anything yet.
     ...(input.state ? { state: normalizeState(input.state) } : {}),
     // Absent rather than an empty array, so a board where nothing has been asked carries no
-    // `requests` key at all — the same rule `mergeReply` keeps (`nudelblase/exchange.ts`).
-    ...(Array.isArray(input.requests) && input.requests.length > 0
-      ? { requests: input.requests.map(normalizeRequest).filter((request): request is NudelblaseRequest => Boolean(request)) }
+    // `query` key at all — the same rule `mergeReply` keeps (`nudelblase/exchange.ts`).
+    ...(Array.isArray(input.query) && input.query.length > 0
+      ? { query: input.query.map(normalizeQuery).filter((query): query is NudelblaseQuery => Boolean(query)) }
       : {}),
     config: {
       ...defaultBubbleConfig(),

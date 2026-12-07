@@ -14,6 +14,7 @@ specs:
   - docs/board/mock-path-catalogue/spec.yaml
   - docs/board/bubble-interaction/spec.yaml
   - docs/board/asset-drop/spec.yaml
+  - docs/board/query-answering/spec.yaml
   - docs/view/board-shell/spec.yaml
   - docs/view/conversation-panel/spec.yaml
   - docs/view/asset-config/spec.yaml

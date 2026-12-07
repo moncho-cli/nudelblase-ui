@@ -9,8 +9,8 @@ code:
   - nudelblase/exchange.ts#REPLY_RESERVED_CONFIG_KEYS
   - nudelblase/exchange.ts#replyAsset
   - nudelblase/exchange.ts#replyMessage
-  - nudelblase/exchange.ts#mergeRequests
-  - nudelblase/exchange.ts#replyRequest
+  - nudelblase/exchange.ts#mergeQueries
+  - nudelblase/exchange.ts#replyQuery
   - nudelblase/exchange.ts#newId
 tests:
   - tests/nudelblase-exchange.test.mjs#appends a message the holder has not seen
@@ -32,11 +32,17 @@ tests:
   - tests/nudelblase-exchange.test.mjs#keeps the holder untouched when a reply is a scalar or a list
   - tests/nudelblase-exchange.test.mjs#survives a config that is not an object rather than spreading it
   - tests/nudelblase-exchange.test.mjs#ignores a duplicate id in a reply instead of collapsing the holder list
-  - tests/nudelblase-exchange.test.mjs#appends a request the holder has not seen
-  - tests/nudelblase-exchange.test.mjs#is idempotent: a re-issued request is the same request, not a twin
-  - tests/nudelblase-exchange.test.mjs#keeps the outcome the holder recorded when the agent re-issues the request
-  - tests/nudelblase-exchange.test.mjs#never lets a reply manufacture a request out of an idless entry
-  - tests/nudelblase-exchange.test.mjs#merges a reply carrying requests into the nudelblase
-  - tests/nudelblase-exchange.test.mjs#leaves no requests key at all when nobody has asked for anything
+  - tests/nudelblase-exchange.test.mjs#appends a query the holder has not seen
+  - tests/nudelblase-exchange.test.mjs#is idempotent: a re-issued query is the same query, not a twin
+  - tests/nudelblase-exchange.test.mjs#keeps the outcome the holder recorded when the agent re-issues the query
+  - tests/nudelblase-exchange.test.mjs#never lets a reply manufacture a query out of an idless entry
+  - tests/nudelblase-exchange.test.mjs#drops a scalar query field rather than reading characters as queries
+  - tests/nudelblase-exchange.test.mjs#builds a query an agent can hand back
+  - tests/nudelblase-exchange.test.mjs#builds a match with the pattern it searches for
+  - tests/nudelblase-exchange.test.mjs#merges a reply carrying queries into the nudelblase
+  - tests/nudelblase-exchange.test.mjs#leaves no query key at all when nobody has asked for anything
+  - tests/nudelblase-exchange.test.mjs#carries the new members through a reply, so an agent can set them all
+  - tests/nudelblase-exchange.test.mjs#delivers `content` once: the held bytes are not reinstated by a reply that omits them
+  - tests/nudelblase-exchange.test.mjs#keeps a match the holder reported, which is an answer rather than bytes
   - tests/nudelblase-exchange.test.mjs#replaces the agent state wholesale, so a phase can move without a stale detail
   - tests/nudelblase-exchange.test.mjs#leaves a held state alone when the reply says nothing about it

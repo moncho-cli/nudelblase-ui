@@ -27,7 +27,7 @@ import { useEffect, useState } from 'react';
 import { declaredDigest, isDigestUri, verifySha256 } from '../../../nudelblase/digest.ts';
 import { browserCache, cacheKeyFor, cachedBytes, byteSource, type ByteCache, type CachedBytes } from './assetCache.ts';
 import { agentEndpoint } from './merge.ts';
-import type { Asset, Bubble } from './model.ts';
+import { drawableKind, looksLikeText, type Asset, type Bubble } from './model.ts';
 
 /** A URI that carries its own scheme (`https:`, `blob:`, `data:`) rather than a path. */
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/i;
@@ -108,7 +108,55 @@ export function assetNeedsCredential(asset: Partial<Asset>, agentUrl: string, to
 export interface ByteDeps {
   cache?: ByteCache;
   fetcher?: typeof fetch;
+  /**
+   * Refuse bytes larger than this. Set only for a **peek** — a fetch made purely to find out
+   * what the bytes *are*, where reading a whole large binary to learn it is a zip would be work
+   * with nothing to show for it. Ordinary fetches leave it unset and are unbounded.
+   */
+    maxBytes?: number;
+    /**
+     * Record, on the stored entry, whether these bytes are text (`CachedBytes.text`).
+     *
+     * Set by a **peek**, where the caller's whole reason for fetching is that nothing in the
+     * document said what the bytes are. The verdict is filed with the bytes so the next render —
+     * and every tile after it — reads a flag instead of the file.
+     */
+    recordText?: boolean;
 }
+
+/**
+ * How much of a file a **peek** will read to classify it.
+ *
+ * The same order as the text widget's render cap, because a document bigger than this is not a
+ * document this board was going to show anyway. A bound matters more here than elsewhere: the
+ * bytes are being read to answer "is this text?", and the answer for anything large is no.
+ */
+export const SNIFF_MAX_BYTES = 512 * 1024;
+
+/**
+ * What a peek needs, as one pure decision — because the two halves are **separate** and
+ * conflating them was a real bug.
+ *
+ * `maxBytes` is about **cost**: it applies only when answering "what are these bytes?" is the
+ * *only* reason for the fetch. A credentialed or digest fetch is one the caller asked for
+ * outright, so capping it could refuse something it legitimately wanted.
+ *
+ * `recordText` is about **what the bytes are**, and belongs to every peek regardless of who paid
+ * for the fetch. It used to be gated on the cap, and the consequence was exact: with a token in
+ * the page — direct mode, which is the default — the fetch was credentialed, so it was not
+ * "peek only", so the verdict was never recorded, so `entry.text` stayed `undefined`, so a
+ * document the agent attached was never promoted. The network panel showed a good `200` with the
+ * right body while the tile stayed a black square.
+ */
+export function sniffDeps(peeking: boolean, capped: boolean): ByteDeps {
+  return {
+    ...(capped ? { maxBytes: SNIFF_MAX_BYTES } : {}),
+    ...(peeking ? { recordText: true } : {}),
+  };
+}
+
+/** How much of a file is read to decide whether its bytes are text. See `model.ts#looksLikeText`. */
+export const TEXT_SNIFF_BYTES = 4096;
 
 /**
  * An asset's bytes: from the cache, or fetched from the producing peer and then cached.
@@ -136,7 +184,15 @@ export async function assetBytes(
 
   const cache = deps.cache ?? browserCache();
   const cached = await cache.get(key);
-  if (byteSource(asset, resolved, cached) === 'cache' && cached) return cached;
+  if (byteSource(asset, resolved, cached) === 'cache' && cached) {
+    // A hit still owes the verdict if this fetch is the one that was going to settle it and the
+    // entry predates the question — a download fills the cache without ever asking. Filing the
+    // answer once is what keeps a later render from reading the file again.
+    if (!deps.recordText || cached.text !== undefined) return cached;
+    const judged = { ...cached, text: await looksLikeText(await cached.blob.slice(0, TEXT_SNIFF_BYTES).arrayBuffer()) };
+    await cache.put(judged);
+    return judged;
+  }
 
   const credentialed = assetNeedsCredential(asset, resolved, token);
   const headers = credentialed ? { authorization: `Bearer ${token}` } : undefined;
@@ -149,7 +205,17 @@ export async function assetBytes(
   }
   if (!response.ok) return null;
 
+  // A peek asks "is this text?" of bytes it has not read yet, so the peer's own length is
+  // checked before the body is pulled — and the body itself after, for a peer that sends no
+  // length. Either way the answer is "not text we show", which is the glyph the tile already drew.
+  const declaredLength = Number(response.headers?.get?.('content-length') ?? '');
+  if (deps.maxBytes && declaredLength > deps.maxBytes) {
+    void response.body?.cancel?.();
+    return null;
+  }
+
   const blob = await response.blob();
+  if (deps.maxBytes && blob.size > deps.maxBytes) return null;
 
   // §5.3: a digest that cannot be verified is reported unreachable, never drawn. `null` is
   // "could not check" — no WebCrypto, or a digest that is not one — and it is treated the same
@@ -163,6 +229,9 @@ export async function assetBytes(
   const entry = cachedBytes(key, blob, {
     mediaType: response.headers?.get?.('content-type') ?? '',
     name: String(asset.label ?? '') || String(asset.id ?? ''),
+    ...(deps.recordText === true
+      ? { text: await looksLikeText(await blob.slice(0, TEXT_SNIFF_BYTES).arrayBuffer()) }
+      : {}),
   });
   await cache.put(entry);
   return entry;
@@ -212,11 +281,36 @@ export function useAssetBytes(
   bubble: Partial<Bubble>,
   token?: string,
   enabled = true,
+  probe = false,
 ): AssetBytes {
   const resolved = resolveAssetUrl(asset, bubble);
   const digest = declaredDigest(asset);
   const credentialed = assetNeedsCredential(asset, resolved, token);
-  const mustFetch = enabled && (credentialed || digest !== null);
+
+  // A **peek**: the caller cannot say what this asset is (`model.ts#kindIsProvisional`), so the
+  // bytes are fetched to settle it — and the cache answers when a download already stored them,
+  // which is why the content the user can save is also the content the tile can show.
+  const peeking = enabled && probe && Boolean(resolved);
+  // The *cap* applies only when answering the question is the only reason for the fetch: a
+  // credentialed or digest fetch is one the caller asked for outright, and a limit that exists
+  // for peeks must not turn it into a refusal.
+  const peekOnly = peeking && !credentialed && digest === null;
+
+  const deps = sniffDeps(peeking, peekOnly);
+
+  // A document an agent serves is always read here, even with no credential to spend and no
+  // digest to verify. `TextWidget` renders contents by fetching the URI itself, and a bare
+  // `fetch`/`<img>` cannot carry §9's `Authorization` — so the one kind that must show its own
+  // contents is the one kind that cannot be left to stream. There was a real gap here: with no
+  // page-side token (proxy mode) a `text` asset skipped this fetch entirely, and the widget's
+  // own request went to the agent's origin uncredentialed and undrawn.
+  const ownFetch =
+    credentialed ||
+    digest !== null ||
+    peeking ||
+    (asset.source === 'agent' && drawableKind({ kind: asset.kind ?? 'unknown', uri: asset.uri ?? '' }) === 'text');
+
+  const mustFetch = enabled && ownFetch;
 
   const [fetched, setFetched] = useState<{ url: string; entry: CachedBytes } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -231,8 +325,8 @@ export function useAssetBytes(
     let live = true;
     setFailed(false);
 
-    void (async () => {
-      const got = await assetBlobUrl(asset, bubble, token);
+        void (async () => {
+          const got = await assetBlobUrl(asset, bubble, token, deps);
       if (!live) {
         // The object URL belongs to a run nobody is watching any more; nothing else holds it.
         if (got) URL.revokeObjectURL(got.url);

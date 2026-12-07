@@ -11,6 +11,14 @@ code:
   - app/src/board/markdown.ts#Block
   - app/src/board/markdown.ts#Inline
   - app/src/board/AssetView.tsx#AssetView
+  - app/src/board/model.ts#readableScale
+  - app/src/board/model.ts#DOCUMENT_SCALE
+  - app/src/board/model.ts#servedAsText
+  - app/src/board/model.ts#typeSaysNothing
+  - app/src/board/model.ts#looksLikeText
+  - app/src/board/model.ts#kindIsProvisional
+  - app/src/board/assetFetch.ts#SNIFF_MAX_BYTES
+  - app/src/board/assetFetch.ts#sniffDeps
 tests:
   - tests/markdown.test.mjs#refuses javascript:, in every spelling an attacker would try
   - tests/markdown.test.mjs#drops the link but keeps the author’s text
@@ -18,3 +26,4 @@ tests:
   - tests/markdown.test.mjs#keeps a fenced block verbatim, markdown and all
   - tests/markdown.test.mjs#returns nothing for empty or missing input rather than throwing
   - tests/board-model.test.mjs#shows a text asset as its contents instead of an icon, once it is big enough to read
+  - tests/board-model.test.mjs#draws a document the agent attached at a readable size, since it states no scale

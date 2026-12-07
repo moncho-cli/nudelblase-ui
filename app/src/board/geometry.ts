@@ -13,7 +13,7 @@
  * it gets wrong is the card it is looking at. The first version of this file assumed
  * 50°…310° and put two of three assets under the card.
  */
-import { type Asset, type AssetKind, type Bubble, normalizeAssetScale } from './model.ts';
+import { type Asset, type AssetKind, type Bubble, normalizeAssetScale, readableScale } from './model.ts';
 
 export interface Point {
   x: number;
@@ -426,8 +426,13 @@ export function aspectBox(aspect: number, box: number): { width: number; height:
 }
 
 /** An asset's scale, normalised, for the layout functions that take numbers. */
-export function tileScale(asset: Pick<Asset, 'scale'>): number {
-  return normalizeAssetScale(asset.scale);
+export function tileScale(
+  asset: Pick<Asset, 'kind' | 'uri' | 'scale' | 'source'> & { mediaType?: string },
+): number {
+  // The *drawing* size, not the stated one: a document that states nothing still needs room to
+  // be read, and the ring has to make that room or the tile would overlap its neighbours
+  // (`app/src/board/model.ts#readableScale`).
+  return normalizeAssetScale(readableScale(asset));
 }
 
 /**

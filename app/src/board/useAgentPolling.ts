@@ -1,9 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { runDuePings } from './agentLoop.ts';
-import { pingAgent } from './merge.ts';
+import { assetBytes } from './assetFetch.ts';
+import { clearSentQueryContent, mergeQueryAnswers, pingAgent } from './merge.ts';
+import { answerQueries, type ReadBytesResult } from './queryAnswer.ts';
 import { dueBubbleIds } from './scheduling.ts';
 import type { BoardController } from './useBoard.ts';
+import type { Bubble } from './model.ts';
+
+/**
+ * Read the bytes behind a `uri` an agent asked for, so §6.1 can answer with them.
+ *
+ * It goes through `assetBytes`, which is the board's one reader: it resolves the URI against the
+ * serving peer's origin, keeps a token off the URL, and spends the browser cache §5.3's digest
+ * keys. Reading the URI any other way would be a second answer to a question already answered.
+ */
+async function readAssetBytes(
+  bubble: Bubble,
+  uri: string,
+  token: string | undefined,
+): Promise<ReadBytesResult | null> {
+  // §6.1: a `sha256:` uri names bytes the holder already holds. The route for them is the
+  // holder's own content route, which is what an asset carrying that digest resolves to.
+  const asset = bubble.assets.find((held) => held.uri === uri);
+  const entry = await assetBytes({ uri, source: asset?.source ?? 'holder', id: asset?.id }, bubble, token);
+  if (!entry) return null;
+  return { bytes: new Uint8Array(await entry.blob.arrayBuffer()), contentType: entry.mediaType };
+}
 
 /**
  * The agent heartbeat.
@@ -74,22 +97,59 @@ export function useAgentPolling(controller: BoardController, enabled = true): Ag
     return dueBubbleIds(state.board.objects, Date.now(), enabled).join(',');
   }, [enabled, state.board.objects, tick]);
 
+  /**
+   * The §9 credential for one Bubble: its own token, else the board-wide one.
+   *
+   * A token stored for this Bubble wins; otherwise the board-wide one stands in, which is what
+   * spares the same token being pasted into every card. Both are published under keys no Bubble
+   * id can be (`api/agent-tokens.js#isAgentId`), and in proxy mode the server spends the
+   * credential itself, so the page passes none — a view that sent it anyway would be sending a
+   * secret the server already holds, over a connection nobody asked it to open.
+   */
+  const tokenFor = (bubble: Bubble): string | undefined =>
+    controller.transport === 'direct'
+      ? controller.agentTokens[bubble.id] ?? controller.agentTokens.env
+      : undefined;
+
   useEffect(() => {
     if (!signature) return;
+
+    // §6.3: the `content` a previous poll carried has been delivered, so the bytes are dropped
+    // before the next one. Done at the top of a poll, rather than when an answer is written,
+    // because only the poll that goes out is a delivery.
+    for (const bubble of state.board.objects) {
+      if (clearSentQueryContent(bubble) !== bubble) dispatch({ type: 'queryContentSent', id: bubble.id });
+    }
+
     void runDuePings(state.board.objects, Date.now(), enabled, {
-      ping: (bubble) =>
-        pingAgent(bubble, {
+      ping: async (bubble) => {
+        // §6: answer what the agent asked *before* sending, and send the **answered** bubble, so
+        // the answers ride this very poll. The holder is the one making the request — that is the
+        // whole point of the piggyback — and an answer that waited for the next interval would
+        // leave the agent idle for one poll per question it asked.
+        let outgoing = bubble;
+        try {
+          const answers = await answerQueries(bubble, state.board.looseAssets, {
+            readBytes: (uri) => readAssetBytes(bubble, uri, tokenFor(bubble)),
+          });
+          if (answers.length > 0) {
+            outgoing = mergeQueryAnswers(bubble, answers);
+            // Dispatched too, so the document the user sees already holds the answer: the merged
+            // `outgoing` is what goes on the wire, and this is what makes the two agree.
+            dispatch({ type: 'queryAnswers', id: bubble.id, answers });
+          }
+        } catch {
+          // An answer that could not be worked out is not a reason to fail the poll: the query
+          // stays `requested`, and the next tick tries again.
+        }
+
+        return pingAgent(outgoing, {
           transport: controller.transport,
           // Direct mode needs the credential in the page to put it in the header; proxy mode
           // passes none and lets the server attach its own (`app/src/board/merge.ts#pingAgent`).
-          token:
-            controller.transport === 'direct'
-              ? // A token stored for this Bubble wins; otherwise the board-wide one stands in, which
-                // is what spares the same token being pasted into every card. It is published under
-                // `env`, a key no Bubble id can be (`api/agent-tokens.js#isAgentId`).
-                controller.agentTokens[bubble.id] ?? controller.agentTokens.env
-              : undefined,
-        }),
+          token: tokenFor(bubble),
+        });
+      },
       dispatch,
       pending: pendingRef.current,
       mounted: () => mountedRef.current,

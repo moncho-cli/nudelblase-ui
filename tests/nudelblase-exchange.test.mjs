@@ -15,10 +15,10 @@ import {
   mergeAssets,
   mergeMessages,
   mergeReply,
-  mergeRequests,
+  mergeQueries,
   replyAsset,
   replyMessage,
-  replyRequest,
+  replyQuery,
 } from '../nudelblase/exchange.ts';
 import { PROTOCOL_VERSION_STRING } from '../nudelblase/protocol.ts';
 
@@ -282,68 +282,124 @@ describe('exchange: merging a reply', () => {
   });
 });
 
-describe('exchange: requests', () => {
-  it('appends a request the holder has not seen', () => {
-    const merged = mergeRequests([], [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested' }]);
+describe('exchange: the query channel', () => {
+  it('appends a query the holder has not seen', () => {
+    const merged = mergeQueries([], [{ id: 'q1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested' }]);
 
     assert.equal(merged.length, 1);
     assert.equal(merged[0].kind, 'fetch');
     assert.equal(merged[0].state, 'requested');
   });
 
-  it('is idempotent: a re-issued request is the same request, not a twin', () => {
+  it('is idempotent: a re-issued query is the same query, not a twin', () => {
     // The agent has no memory of asking, so it asks again on every poll. The id is
-    // what makes the second ask an update to the first rather than a second request.
-    const once = mergeRequests([], [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf' }]);
-    const twice = mergeRequests(once, [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf' }]);
+    // what makes the second ask an update to the first rather than a second query.
+    const once = mergeQueries([], [{ id: 'q1', kind: 'fetch', uri: 'https://x/spec.pdf' }]);
+    const twice = mergeQueries(once, [{ id: 'q1', kind: 'fetch', uri: 'https://x/spec.pdf' }]);
 
     assert.equal(twice.length, 1);
     assert.deepEqual(twice, once);
   });
 
-  it('keeps the outcome the holder recorded when the agent re-issues the request', () => {
-    // This is the piggyback closing: the holder fulfils the fetch and marks the request
+  it('keeps the outcome the holder recorded when the agent re-issues the query', () => {
+    // This is the piggyback closing: the holder answers the fetch and marks the query
     // fulfilled; the agent sees the outcome on the next poll because its own re-issue
     // does not reset the state it already has.
-    const fulfilled = mergeRequests(
-      [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'fulfilled' }],
-      [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested' }],
+    const fulfilled = mergeQueries(
+      [{ id: 'q1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'fulfilled' }],
+      [{ id: 'q1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested' }],
     );
 
     assert.equal(fulfilled.length, 1);
-    assert.equal(fulfilled[0].state, 'requested', 'the reply is the newer word on its own request');
+    assert.equal(fulfilled[0].state, 'requested', 'the reply is the newer word on its own query');
   });
 
-  it('never lets a reply manufacture a request out of an idless entry', () => {
-    const merged = mergeRequests([], [{ kind: 'fetch', uri: 'https://x/spec.pdf' }]);
-    assert.deepEqual(merged, [], 'an unkeyable request cannot be merged, so it is dropped');
+  it('never lets a reply manufacture a query out of an idless entry', () => {
+    const merged = mergeQueries([], [{ kind: 'fetch', uri: 'https://x/spec.pdf' }]);
+    assert.deepEqual(merged, [], 'an unkeyable query cannot be merged, so it is dropped');
   });
 
-  it('drops a scalar requests field rather than reading characters as requests', () => {
-    assert.deepEqual(mergeRequests([], 'nope'), []);
+  it('drops a scalar query field rather than reading characters as queries', () => {
+    assert.deepEqual(mergeQueries([], 'nope'), []);
   });
 
-  it('builds a request an agent can hand back', () => {
-    const request = replyRequest('fetch', { uri: 'https://x/spec.pdf', why: 'the parser spec' });
+  it('builds a query an agent can hand back', () => {
+    const query = replyQuery('fetch', { uri: 'https://x/spec.pdf', why: 'the parser spec' });
 
-    assert.equal(request.kind, 'fetch');
-    assert.equal(request.state, 'requested');
-    assert.equal(request.uri, 'https://x/spec.pdf');
-    assert.ok(request.id, 'a request needs an id to merge onto');
+    assert.equal(query.kind, 'fetch');
+    assert.equal(query.state, 'requested');
+    assert.equal(query.uri, 'https://x/spec.pdf');
+    assert.ok(query.id, 'a query needs an id to merge onto');
   });
 
-  it('merges a reply carrying requests into the nudelblase', () => {
+  it('builds a match with the pattern it searches for', () => {
+    const query = replyQuery('match', { pattern: 'revenue', why: 'which asset holds the numbers' });
+
+    assert.equal(query.kind, 'match');
+    assert.equal(query.pattern, 'revenue');
+    assert.equal(query.state, 'requested');
+  });
+
+  it('merges a reply carrying queries into the nudelblase', () => {
     const base = mergeReply(nudelblase(), {
-      requests: [{ id: 'r1', kind: 'branch', state: 'requested', why: 'outgrew one bubble' }],
+      query: [{ id: 'q1', kind: 'branch', state: 'requested', why: 'outgrew one bubble' }],
     });
 
-    assert.equal(base.requests.length, 1);
-    assert.equal(base.requests[0].kind, 'branch');
+    assert.equal(base.query.length, 1);
+    assert.equal(base.query[0].kind, 'branch');
   });
 
-  it('leaves no requests key at all when nobody has asked for anything', () => {
+  it('leaves no query key at all when nobody has asked for anything', () => {
     const merged = mergeReply(nudelblase(), { conversation: { messages: [{ text: 'hello' }] } });
-    assert.equal('requests' in merged, false, 'absent, not an empty array');
+    assert.equal('query' in merged, false, 'absent, not an empty array');
+  });
+
+  it('carries the new members through a reply, so an agent can set them all', () => {
+    const merged = mergeQueries([], [
+      {
+        id: 'q1',
+        kind: 'fetch',
+        uri: 'sha256:9f2c…',
+        deliver: 'content',
+        uploadUri: 'https://agent.test/upload/q1',
+        state: 'requested',
+      },
+    ]);
+
+    assert.equal(merged[0].deliver, 'content', '§6.1 lets the agent choose how the bytes arrive');
+    assert.equal(merged[0].uploadUri, 'https://agent.test/upload/q1');
+  });
+
+  it('delivers `content` once: the held bytes are not reinstated by a reply that omits them', () => {
+    // §6.3's rule, and the reason it is in the merge rather than only in the validator: the
+    // holder answers with `content`, then keeps the `state` and drops the bytes. A fallback
+    // that carried the old `content` forward would re-send the payload on every poll, which
+    // is exactly the problem §5.3 exists to solve.
+    const answered = mergeQueries([], [
+      { id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'fulfilled', content: { base64: 'AAA=', bytes: 3 } },
+    ]);
+    assert.deepEqual(answered[0].content, { base64: 'AAA=', bytes: 3 }, 'the answer is on the document');
+
+    const next = mergeQueries(answered, [{ id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'fulfilled' }]);
+    assert.equal(next[0].state, 'fulfilled', 'the state that says it was answered survives');
+    assert.equal('content' in next[0], false, 'the bytes do not ride a second poll');
+  });
+
+  it('keeps a match the holder reported, which is an answer rather than bytes', () => {
+    const merged = mergeQueries([], [
+      {
+        id: 'q2',
+        kind: 'match',
+        pattern: 'revenue',
+        state: 'fulfilled',
+        content: {
+          matches: [{ uri: 'https://board.test/api/content/a1', label: 'revenue.csv', bytes: 18244 }],
+        },
+      },
+    ]);
+
+    assert.equal(merged[0].content.matches.length, 1);
+    assert.equal(merged[0].content.matches[0].label, 'revenue.csv');
   });
 });
 });

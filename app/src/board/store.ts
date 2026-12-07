@@ -27,10 +27,16 @@ import {
   type AssetScale,
   type Camera,
   type LevelOfDetail,
-  type LooseAsset,
-  type MessageRole,
-} from './model.ts';
-import { mergeAgentReply, type AgentBubblePatch } from './merge.ts';
+    type LooseAsset,
+    type MessageRole,
+    type NudelblaseQuery,
+  } from './model.ts';
+import {
+  clearSentQueryContent,
+  mergeAgentReply,
+  mergeQueryAnswers,
+  type AgentBubblePatch,
+} from './merge.ts';
 
 /**
  * The JSON Canvas fields a view may set on a node.
@@ -70,7 +76,11 @@ export type BoardAction =
   | { type: 'removeLooseAsset'; assetId: string }
   | { type: 'agentStart'; id: string }
   | { type: 'agentResult'; id: string; patch: AgentBubblePatch }
-  | { type: 'agentError'; id: string; message: string };
+  | { type: 'agentError'; id: string; message: string }
+  /** The holder's answers to the queries an agent asked (§6); merged by id. */
+  | { type: 'queryAnswers'; id: string; answers: NudelblaseQuery[] }
+  /** A poll has gone out carrying any `content`, so the bytes may be dropped (§6.3). */
+  | { type: 'queryContentSent'; id: string };
 
 /** Which Bubble is selected is view state, not document state, so it rides alongside. */
 export interface BoardState {
@@ -322,6 +332,17 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
           lastPingAt: new Date().toISOString(),
         }),
       );
+
+    // §6: the holder's answers land on the query they answer, by id, exactly as a reply's own
+    // members do — which is what makes the next poll carry them back to the agent.
+    case 'queryAnswers':
+      return withBubble(state, action.id, (bubble) => mergeQueryAnswers(bubble, action.answers));
+
+    // §6.3: the poll has gone out, so the inline bytes have been delivered. Dropping them now
+    // is what keeps an answer from being re-sent — and the number of bytes in every poll from
+    // growing by whatever the agent last asked for.
+    case 'queryContentSent':
+      return withBubble(state, action.id, (bubble) => clearSentQueryContent(bubble));
 
     default:
       return state;

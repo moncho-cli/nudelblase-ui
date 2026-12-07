@@ -348,44 +348,124 @@ describe('validate: assets and messages on their own', () => {
     assert.equal(validateAssets([]).ok, true);
   });
 
-  it('refuses a request that names an unknown kind or state, and a fetch with no uri', () => {
+  it('refuses a query that names an unknown kind or state, a fetch with no uri, and a match with no pattern', () => {
     const badKind = validateNudelblase(
-      nudelblase({ requests: [{ id: 'r1', kind: 'teleport', state: 'requested' }] }),
+      nudelblase({ query: [{ id: 'q1', kind: 'teleport', state: 'requested' }] }),
     );
     assert.equal(badKind.ok, false);
-    assert.deepEqual(pathsOf(badKind), ['requests[0].kind']);
+    assert.deepEqual(pathsOf(badKind), ['query[0].kind']);
 
     const badState = validateNudelblase(
-      nudelblase({ requests: [{ id: 'r1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'maybe' }] }),
+      nudelblase({ query: [{ id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'maybe' }] }),
     );
     assert.equal(badState.ok, false);
-    assert.deepEqual(pathsOf(badState), ['requests[0].state']);
+    assert.deepEqual(pathsOf(badState), ['query[0].state']);
 
-    const noUri = validateNudelblase(nudelblase({ requests: [{ id: 'r1', kind: 'fetch', state: 'requested' }] }));
-    assert.equal(noUri.ok, false, 'a fetch with nothing to fetch is not a request');
-    assert.deepEqual(pathsOf(noUri), ['requests[0].uri']);
+    const noUri = validateNudelblase(nudelblase({ query: [{ id: 'q1', kind: 'fetch', state: 'requested' }] }));
+    assert.equal(noUri.ok, false, 'a fetch with nothing to fetch is not a query');
+    assert.deepEqual(pathsOf(noUri), ['query[0].uri']);
+
+    // §6.2: a `match` with nothing to search for is the same class of defect as a `fetch`
+    // with nothing to fetch — the holder cannot act on it.
+    const noPattern = validateNudelblase(nudelblase({ query: [{ id: 'q2', kind: 'match', state: 'requested' }] }));
+    assert.equal(noPattern.ok, false, 'a match with nothing to search for is not a query');
+    assert.deepEqual(pathsOf(noPattern), ['query[0].pattern']);
   });
 
-  it('accepts a conforming request, and a branch needs no uri', () => {
+  it('accepts a conforming query, and a branch needs neither a uri nor a pattern', () => {
     const fetch = validateNudelblase(
       nudelblase({
-        requests: [{ id: 'r1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested', why: 'spec' }],
+        query: [{ id: 'q1', kind: 'fetch', uri: 'https://x/spec.pdf', state: 'requested', why: 'spec' }],
       }),
     );
     assert.equal(fetch.ok, true, describeResult(fetch));
 
     const branch = validateNudelblase(
-      nudelblase({ requests: [{ id: 'r2', kind: 'branch', state: 'requested' }] }),
+      nudelblase({ query: [{ id: 'q2', kind: 'branch', state: 'requested' }] }),
     );
     assert.equal(branch.ok, true, describeResult(branch));
   });
 
-  it('requires a request to name itself, since the id is what it merges on', () => {
+  it('validates the three delivery methods, and an upload with nowhere to POST', () => {
+    const content = validateNudelblase(
+      nudelblase({ query: [{ id: 'q1', kind: 'fetch', uri: 'sha256:abc', deliver: 'content', state: 'requested' }] }),
+    );
+    assert.equal(content.ok, true, describeResult(content));
+
+    const badDeliver = validateNudelblase(
+      nudelblase({ query: [{ id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', deliver: 'teleport', state: 'requested' }] }),
+    );
+    assert.equal(badDeliver.ok, false);
+    assert.deepEqual(pathsOf(badDeliver), ['query[0].deliver']);
+
+    // §6.1: `upload` means POST to the agent's own route, so a query asking for it without
+    // naming one is asking for something impossible.
+    const noUploadUri = validateNudelblase(
+      nudelblase({ query: [{ id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', deliver: 'upload', state: 'requested' }] }),
+    );
+    assert.equal(noUploadUri.ok, false);
+    assert.deepEqual(pathsOf(noUploadUri), ['query[0].uploadUri']);
+  });
+
+  it('refuses `content` on a requested query, since an answer is not a question (§6.3)', () => {
+    const contradictory = validateNudelblase(
+      nudelblase({
+        query: [
+          { id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'requested', content: { base64: 'AAA=' } },
+        ],
+      }),
+    );
+    assert.equal(contradictory.ok, false);
+    assert.deepEqual(pathsOf(contradictory), ['query[0].content']);
+  });
+
+  it('refuses a `content` that carries nothing, and accepts both of the things it may carry', () => {
+    // §6.3: `content` exists to carry bytes or matches. An empty one would let a holder say
+    // `fulfilled` while handing over nothing, which reads to the agent exactly like an answer
+    // that never arrived — so it is the one shape worth refusing.
+    const empty = validateNudelblase(
+      nudelblase({ query: [{ id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'fulfilled', content: {} }] }),
+    );
+    assert.equal(empty.ok, false);
+    assert.deepEqual(pathsOf(empty), ['query[0].content']);
+
+    const bytes = validateNudelblase(
+      nudelblase({
+        query: [{ id: 'q1', kind: 'fetch', uri: 'https://x/a.pdf', state: 'fulfilled', content: { base64: 'AAA=', bytes: 3 } }],
+      }),
+    );
+    assert.equal(bytes.ok, true, describeResult(bytes));
+
+    const matches = validateNudelblase(
+      nudelblase({
+        query: [
+          {
+            id: 'q2',
+            kind: 'match',
+            pattern: 'revenue',
+            state: 'fulfilled',
+            content: { matches: [{ uri: 'https://board.test/api/content/a1', label: 'revenue.csv' }] },
+          },
+        ],
+      }),
+    );
+    assert.equal(matches.ok, true, describeResult(matches));
+
+    const matchWithoutUri = validateNudelblase(
+      nudelblase({
+        query: [{ id: 'q2', kind: 'match', pattern: 'x', state: 'fulfilled', content: { matches: [{ label: 'nameless' }] } }],
+      }),
+    );
+    assert.equal(matchWithoutUri.ok, false, 'a match that does not say where it matched is useless');
+    assert.deepEqual(pathsOf(matchWithoutUri), ['query[0].content.matches[0].uri']);
+  });
+
+  it('requires a query to name itself, since the id is what it merges on', () => {
     const result = validateNudelblase(
-      nudelblase({ requests: [{ kind: 'fetch', uri: 'https://x/a.pdf', state: 'requested' }] }),
+      nudelblase({ query: [{ kind: 'fetch', uri: 'https://x/a.pdf', state: 'requested' }] }),
     );
     assert.equal(result.ok, false);
-    assert.deepEqual(pathsOf(result), ['requests[0].id']);
+    assert.deepEqual(pathsOf(result), ['query[0].id']);
   });
 
   it('validates a lone message, for an agent checking its own note', () => {

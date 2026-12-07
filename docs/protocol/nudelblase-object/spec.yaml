@@ -26,9 +26,12 @@ code:
   - nudelblase/model.ts#AssetKind
   - nudelblase/model.ts#AssetLayout
   - nudelblase/model.ts#AssetSource
-  - nudelblase/model.ts#NudelblaseRequest
-  - nudelblase/model.ts#RequestKind
-  - nudelblase/model.ts#RequestState
+  - nudelblase/model.ts#NudelblaseQuery
+  - nudelblase/model.ts#QueryKind
+  - nudelblase/model.ts#QueryState
+  - nudelblase/model.ts#QueryDeliver
+  - nudelblase/model.ts#QueryContent
+  - nudelblase/model.ts#QueryMatch
   - nudelblase/model.ts#MessageRole
   - nudelblase/model.ts#DEFAULT_PROTOCOL_CONFIG
   - app/src/board/model.ts#drawableKind
@@ -57,7 +60,11 @@ tests:
   - tests/agent-roundtrip.test.mjs#keeps the geometry a partial update left out, through a reply
   - tests/agent-roundtrip.test.mjs#carries `sha256` when a producer supplies it
   - tests/agent-roundtrip.test.mjs#draws an unrecognised kind by what its URI says, since the vocabulary is open
+  - tests/agent-roundtrip.test.mjs#reads a media-type `kind` as the media type it is, so an extensionless byte route still draws
+  - tests/agent-roundtrip.test.mjs#peeks at an unclassifiable agent asset, and refuses bytes past the peek limit
+  - tests/agent-roundtrip.test.mjs#decides by the bytes when the served type says nothing at all
   - tests/agent-roundtrip.test.mjs#resolves a relative agent URI against the serving origin, not the endpoint path
   - tests/agent-roundtrip.test.mjs#keys cached bytes by the digest, so a changed digest is a miss rather than a stale hit
   - tests/agent-roundtrip.test.mjs#falls back to the URL when there is no digest, and refuses to cache an unaddressable asset
   - tests/agent-roundtrip.test.mjs#fetches an agent asset once, then serves the cached bytes
+  - tests/agent-roundtrip.test.mjs#carries the holder answers back to the agent on the very next poll

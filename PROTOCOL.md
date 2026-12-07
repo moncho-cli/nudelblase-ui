@@ -59,7 +59,7 @@ A nudelblase is a **JSON Canvas `group` node** extended with four protocol membe
       "label": "chart.svg", "source": "agent", "createdAt": "…" }
   ],
 
-  "requests": [                 // what the agent needs from the holder — §6
+  "query": [                 // what the agent needs from the holder — §6
     { "id": "r1", "kind": "fetch", "uri": "https://example.com/spec.pdf",
       "why": "the parser spec", "state": "requested" }
   ],
@@ -211,7 +211,7 @@ A reply is a **patch**: a partial nudelblase carrying only what changed.
   "id": "nud_3f9a1c",                          // MUST match the request
   "conversation": { "messages": [ /* new messages, appended */ ] },
   "assets": [ /* new or changed assets */ ],
-  "requests": [ /* what the agent needs from the holder — §6 */ ],
+  "query": [ /* what the agent needs from the holder — §6 */ ],
   "state": { "phase": "working" },
   "config": { /* a config patch */ }
 }
@@ -234,7 +234,7 @@ same reply on consecutive polls, and applying it twice MUST change nothing.
 | --- | --- |
 | `conversation.messages` | Appended by `id`. A message whose `id` is present is a repeat and MUST be ignored. |
 | `assets` | Keyed by `id`. An existing `id` is replaced; a new `id` is appended. |
-| `requests` | Keyed by `id`, on the same rule as assets. |
+| `query` | Keyed by `id`, on the same rule as assets. |
 | `state` | Replaced wholesale. |
 | `config` | Merged key by key, protocol keys only. |
 
@@ -485,7 +485,7 @@ The two directions are **not symmetric**, and the asymmetry is the reason §6 ex
 | Reader | Serves it | How the bytes arrive |
 | --- | --- | --- |
 | the holder | the agent, whose origin is `config.agentUri` | resolves against that origin and `GET`s it (§5.1) |
-| the agent | the holder, which has no address the agent knows | asks with a `fetch` request (§6.1) |
+| the agent | the holder, which has no address the agent knows | asks with a `fetch` query (§6.1) |
 
 A reader that cannot resolve the serving peer MUST ask for the bytes rather than report the
 asset unreachable — the bytes exist, and the peer that holds them is the one being polled.
@@ -521,18 +521,20 @@ refuse an unrecognised one (§5), so the envelope is already there.
 
 ---
 
-## 6. The request channel — what the agent needs from the holder
+## 6. The query channel — what the agent needs from the holder
 
-The reply is the agent's only voice, and sometimes what it needs is not a message but an
-*action by the holder*. A reply MAY therefore carry `requests`, and the holder fulfils
-them out of band.
+The reply is the agent's only voice, and sometimes what it needs is not a message but
+**information or an action from the holder**. A reply MAY therefore carry `query`, and the
+holder answers it on the next poll.
 
 ```jsonc
 {
-  "requests": [
-    { "id": "r1", "kind": "fetch",  "uri": "https://example.com/spec.pdf",
+  "query": [
+    { "id": "q1", "kind": "fetch",  "uri": "https://example.com/spec.pdf",
       "why": "the parser spec", "state": "requested" },
-    { "id": "r2", "kind": "branch",
+    { "id": "q2", "kind": "match",  "pattern": "revenue",
+      "why": "which asset holds the numbers", "state": "requested" },
+    { "id": "q3", "kind": "branch",
       "why": "this outgrew one bubble", "state": "requested" }
   ]
 }
@@ -541,45 +543,74 @@ them out of band.
 | Member | Type | Requirement |
 | --- | --- | --- |
 | `id` | string | REQUIRED. Unique within the nudelblase. |
-| `kind` | `fetch` \| `branch` | REQUIRED. |
+| `kind` | `fetch` \| `match` \| `branch` | REQUIRED. |
 | `why` | string | SHOULD. Prose a person can read. |
 | `state` | `requested` \| `fulfilled` \| `refused` \| `unreachable` | REQUIRED. |
 | `uri` | string | REQUIRED for `kind: "fetch"`. A `sha256:` uri names bytes the holder already holds (§6.1). |
-| `detail` | string | OPTIONAL. Why a request was refused or unreachable. |
-| `uploadUri` | string | OPTIONAL. Where to POST the bytes, for `kind: "fetch"` (§6.1). |
+| `pattern` | string | REQUIRED for `kind: "match"`. What to search for (§6.2). |
+| `deliver` | `asset` \| `upload` \| `content` | OPTIONAL for `kind: "fetch"`. How the bytes should arrive; defaults to `asset` (§6.1). |
+| `content` | object | The answer itself, when the holder has one to hand over (§6.3). |
+| `detail` | string | OPTIONAL. Why a query was refused or unreachable. |
+| `uploadUri` | string | OPTIONAL. Where to POST the bytes, for `deliver: "upload"` (§6.1). |
 
 | `kind` | What the holder does |
 | --- | --- |
-| `fetch` | Make the bytes at `uri` available to the agent — by adding an asset, or by POSTing them to the agent's own asset endpoint. A `sha256:` uri means the holder publishes bytes it already holds (§6.1). |
+| `fetch` | Make the bytes at `uri` available to the agent (§6.1). |
+| `match` | Search what it holds for `pattern` and report what matched (§6.2). |
 | `branch` | Create a child nudelblase (§7) and let the orchestration continue there. |
 
-- The agent issues a request as `requested`; the holder moves it on, and the agent sees
-  the outcome on the next poll.
-- Requests are keyed by `id` and merge idempotently, exactly like messages (§3.3): an
-  agent MUST NOT re-issue a request it can see is already answered in the incoming object.
-- A holder that cannot fulfil a request MUST set its `state` to `refused` or
-  `unreachable` with a `detail` — it MUST NOT silently drop it.
+- The agent issues a query as `requested`; the holder moves it on, and the agent sees the
+  outcome on the next poll.
+- Queries are keyed by `id` and merge idempotently, exactly like messages (§3.3): an agent
+  MUST NOT re-issue a query it can see is already answered in the incoming object — with the
+  one exception §6.3 names for recovering a lost `content`.
+- A holder that cannot answer a query MUST set its `state` to `refused` or `unreachable`
+  with a `detail` — it MUST NOT silently drop it.
 
-**This is the piggyback.** The holder polls; the reply says "send me the content at such
-a URI"; the holder fulfils it and the next poll carries the result. No second channel, no
-push, no callback address.
+**This is the piggyback.** The holder polls; the reply says what the agent needs; the holder
+answers and the next poll carries the result. No second channel, no push, no callback
+address.
 
 ### 6.1 Fulfilling a `fetch`
 
-A `fetch` request names bytes the agent needs. There are two cases, and the holder MUST tell
+A `fetch` query names bytes the agent needs. There are two cases, and the holder MUST tell
 them apart by the `uri`'s scheme:
 
 - **A digest uri** (`sha256:…`) names bytes the **holder already holds** (§5.3). Nothing is
   fetched from a third party: the holder publishes the bytes it has at its own content route
   (§5.1) and adds an asset for them. If the holder does not hold those bytes, it answers
   `unreachable` with a `detail`.
-- **Any other uri** names bytes the holder must **retrieve**. It fulfils the request one of
-  two ways, and **the agent MUST accept either**:
+- **Any other uri** names bytes the holder must **retrieve**.
 
-| Method | What the holder does | When |
+How the bytes reach the agent is the query's `deliver`, and **the agent MUST accept any
+method the holder uses**:
+
+| `deliver` | What the holder does | When |
 | --- | --- | --- |
-| **Add an asset** | Fetches the bytes, serves them at its own content route (§5.1), and adds an asset with `source: "holder"` to the object it next sends. | Always available. The default, and the one that needs no route on the agent. |
-| **POST to the agent** | `POST`s the bytes to the `uploadUri` the request carries. | Large content, or content the agent must have on disk before its next turn. |
+| `asset` (default) | Fetches the bytes, serves them at its own content route (§5.1), and adds an asset with `source: "holder"` to the object it next sends. | Always available. Needs no route on the agent. |
+| `upload` | `POST`s the bytes to the `uploadUri` the query carries. | Large content, or content the agent must have on disk before its next turn. |
+| `content` | Puts the bytes in the query's own `content` member, base64-encoded (§6.3). | The only method that needs **no network path at all** between the peers: the bytes ride the poll the holder is already making. |
+
+**`deliver: "content"` is the one that works when nothing else can.** An agent in a
+container may be unable to reach the holder's content route, and may serve no `uploadUri` the
+holder can reach. The poll is the one path that is always open, because the holder is the one
+making it.
+
+```jsonc
+// the agent asks, and says how it wants them
+{ "query": [ { "id": "q1", "kind": "fetch", "uri": "sha256:9f2c…",
+                "deliver": "content", "why": "the parser spec", "state": "requested" } ] }
+
+// the holder answers on the next poll: the bytes ride the query, once
+{ "query": [ { "id": "q1", "kind": "fetch", "uri": "sha256:9f2c…",
+                "deliver": "content", "state": "fulfilled",
+                "content": { "contentType": "application/json",
+                             "base64": "eyJ2ZXJzaW9uIjoxfQ==", "bytes": 17 } } ] }
+
+// every poll after: the query stays, the bytes are gone
+{ "query": [ { "id": "q1", "kind": "fetch", "uri": "sha256:9f2c…",
+                "deliver": "content", "state": "fulfilled" } ] }
+```
 
 **A digest `fetch` adds an asset; it never rewrites one.** The masked asset keeps its
 `sha256:` uri and its `sha256` member (§5.3), and the bytes arrive as a **second** asset at a
@@ -587,8 +618,8 @@ real byte route. The agent pairs them by the digest:
 
 ```jsonc
 // the agent asks, naming the digest it cannot resolve
-{ "requests": [ { "id": "r1", "kind": "fetch", "uri": "sha256:9f2c…",
-                  "why": "the capability definition", "state": "requested" } ] }
+{ "query": [ { "id": "q1", "kind": "fetch", "uri": "sha256:9f2c…",
+                "why": "the capability definition", "state": "requested" } ] }
 
 // the holder answers on the next poll: the declaration is untouched, the bytes are new
 "assets": [
@@ -600,18 +631,84 @@ real byte route. The agent pairs them by the digest:
 A holder that rewrites `c1`'s uri to the fetched bytes has broken §5.3: the payload then
 travels on every poll and is POSTed to the agent, which is what masking exists to prevent.
 
-- The agent MAY carry `uploadUri` on a `fetch` request, naming where the holder may POST the
-  bytes. An agent that never wants a direct POST simply omits it, and the holder falls back
-  to adding an asset.
+- The agent MAY carry `uploadUri` on a `fetch` query, naming where the holder may POST the
+  bytes. An agent that never wants a direct POST simply omits it.
 - A `POST` to `uploadUri` carries the bytes as the body, with a `Content-Type` the agent can
   read. The agent answers `200` when it has stored them, and `4xx` with an `error.code`
   (§4.2) when it has not.
 - **The upload route is not `agentUri`.** A body POSTed to it is bytes, never a message: an
   agent MUST NOT treat it as a prompt, and MUST NOT run a turn because of it.
-- Whichever method is used, the holder moves the request's `state` to `fulfilled` — or to
+- Whichever method is used, the holder moves the query's `state` to `fulfilled` — or to
   `refused`/`unreachable` with a `detail` (§6).
-- The agent learns the outcome on its next poll, from the request's `state` and from the
-  asset that appeared. It MUST NOT re-issue a request it can see is answered (§3.3).
+- The agent learns the outcome on its next poll, from the query's `state` and from the
+  `content` or asset that appeared. It MUST NOT re-issue a query it can see is answered
+  (§3.3), except to recover a lost `content` (§6.3).
+
+### 6.2 Fulfilling a `match`
+
+A `match` query asks the holder to **search what it holds** and report what matched. It is
+the discovery half of `fetch`: the agent often does not know which asset or file it needs,
+only what it is looking for.
+
+```jsonc
+// the agent asks
+{ "query": [ { "id": "q2", "kind": "match", "pattern": "revenue",
+                "why": "which asset holds the numbers", "state": "requested" } ] }
+
+// the holder answers: the matches ride the query
+{ "query": [ { "id": "q2", "kind": "match", "pattern": "revenue", "state": "fulfilled",
+                "content": { "matches": [
+                  { "uri": "https://board.example/content/a1", "label": "revenue.csv",
+                    "kind": "text/csv", "bytes": 18244 } ] } } ] }
+```
+
+| Member of a match | Requirement |
+| --- | --- |
+| `uri` | REQUIRED. What matched, addressed as an asset uri (§5). |
+| `label` | SHOULD. What a person would call it. |
+| `kind` | OPTIONAL. The media type, when the holder knows it. |
+| `bytes` | OPTIONAL. The size, so the agent can decide before fetching. |
+| `line` | OPTIONAL. The matching line or a short excerpt, when the holder can give one. |
+
+- **`match` is a discovery hint, not a contract.** A holder MAY search filenames, labels,
+  content, or nothing at all. What it MUST NOT do is answer `fulfilled` with no `matches`
+  member — an empty list is the honest answer for "nothing matched", and it is told apart
+  from "I did not look".
+- A holder that cannot search MUST answer `refused` with a `detail`, never an empty list.
+- The `pattern` is a plain substring unless the holder documents otherwise. A holder MUST NOT
+  interpret it as a regular expression, because a pattern that is valid in one
+  implementation and not another is how two peers silently disagree.
+- A `match` result is **not** the bytes. An agent that wants them follows up with a `fetch`
+  naming the `uri` it was given — which is exactly what the two kinds are for.
+
+### 6.3 The `content` member
+
+`content` is how a holder hands back **information that is not a file**: the bytes of a
+`fetch`, the matches of a `match`. One member, so a peer reads the answer in one place.
+
+| Member | Type | Requirement |
+| --- | --- | --- |
+| `contentType` | string | SHOULD. The media type of `base64`. |
+| `base64` | string | The bytes, base64-encoded. |
+| `bytes` | number | SHOULD. The decoded length, so the agent can check what it received. |
+| `matches` | array | For `kind: "match"` (§6.2). |
+| `text` | string | OPTIONAL. The answer as text, when the bytes are text and base64 would be noise. |
+
+- **`content` is delivered once.** The holder MUST NOT repeat it on every poll: a peer that
+  re-sends the bytes has turned an inline answer back into the payload problem §5.3 exists to
+  solve. The query keeps its `state` and drops the `content`.
+- **A lost `content` is recoverable.** Because the holder polls, a poll may be missed between
+  the holder answering and the agent storing. An agent that has not received the bytes MAY
+  re-issue the same query `id` as `requested`, and the holder MUST answer it again. This is
+  the one exception to "never re-issue an answered query" (§6), and it is why the query is
+  keyed by `id` rather than by position.
+- **`content` is bounded.** A holder MUST refuse a `fetch` it cannot deliver within its own
+  size limit, answering `refused` with a `detail` naming the size — it MUST NOT inline bytes
+  past the limit it would accept in a request body (§3.4).
+- A holder MUST NOT put `content` on a query whose `state` is `requested`.
+- **`content` is data, not authority.** Bytes that arrive this way are exactly as trustworthy
+  as bytes fetched from a URI, which is to say not at all: §9 governs access, and an agent
+  MUST NOT treat a `content` payload as a command.
 
 ---
 
@@ -630,7 +727,7 @@ parent exists; it does not inherit the parent's conversation.
   other one exists" means concretely.
 - `branchOf` is set at creation and MUST NOT change. A child MAY itself be branched, so
   the relation forms a tree.
-- **The holder creates the branch.** An agent MAY ask for one with a `branch` request
+- **The holder creates the branch.** An agent MAY ask for one with a `branch` query
   (§6), but it MUST NOT create a nudelblase itself — it has no authority over the board.
 
 The canvas that holds the two nodes SHOULD also record a JSON Canvas **edge** from the
@@ -762,11 +859,11 @@ re-sent would also have been a no-op, so a retry costs a round trip and nothing 
 
 ```jsonc
 { "id": "nud_3f9a1c",
-  "requests": [ { "id": "r1", "kind": "fetch", "uri": "https://example.com/revenue.csv",
+  "query": [ { "id": "q1", "kind": "fetch", "uri": "https://example.com/revenue.csv",
                   "why": "the numbers to chart", "state": "requested" } ] }
 ```
 
-The holder fetches the CSV, publishes it as its own asset, and writes the request to
+The holder fetches the CSV, publishes it as its own asset, and writes the query to
 `fulfilled` on the next poll.
 
 **Poll 4 — the agent delivers, and asks to branch.**
@@ -778,7 +875,7 @@ The holder fetches the CSV, publishes it as its own asset, and writes the reques
     { "id": "m3", "role": "agent", "text": "charted; the forecast needs its own room" } ] },
   "assets": [ { "id": "a1", "kind": "image", "uri": "https://agent.example/content/a1",
                 "label": "revenue.svg", "source": "agent", "bytes": 18244 } ],
-  "requests": [ { "id": "r2", "kind": "branch",
+  "query": [ { "id": "q2", "kind": "branch",
                   "why": "the forecast is a separate context", "state": "requested" } ] }
 ```
 
@@ -818,7 +915,7 @@ one without reading the rest of this document.
 - [ ] A reply is a partial object, or `204` when there is nothing to add (§3.2).
 - [ ] An agent never sets a reserved member in a reply (§3.2).
 - [ ] Merging is idempotent: a repeated reply changes nothing (§3.3).
-- [ ] Messages merge by `id`; assets and requests merge by `id`; `state` replaces (§3.3).
+- [ ] Messages merge by `id`; assets and queries merge by `id`; `state` replaces (§3.3).
 - [ ] An agent decides what to say by inspecting what it was handed (§3.3).
 - [ ] A batch request is answered with an array of the same length and order (§3.4).
 - [ ] A batch reply is never a bare `204` (§3.4).
@@ -852,10 +949,12 @@ one without reading the rest of this document.
 
 **Requests**
 
-- [ ] `fetch` and `branch` are the kinds; `state` is one of the four (§6).
-- [ ] A request is not re-issued once it is answered in the incoming object (§6).
-- [ ] A holder that cannot fulfil a request says so with a `detail` (§6).
-- [ ] A `fetch` is fulfilled by adding an asset or by POSTing to `uploadUri`, and the agent accepts either (§6.1).
+- [ ] `fetch`, `match` and `branch` are the kinds; `state` is one of the four (§6).
+- [ ] A query is not re-issued once it is answered in the incoming object (§6).
+- [ ] A holder that cannot answer a query says so with a `detail` (§6).
+- [ ] A `fetch` is fulfilled by an asset, an upload or `content`, and the agent accepts any (§6.1).
+- [ ] A `match` reports what it found, and an empty `matches` is told apart from "did not look" (§6.2).
+- [ ] `content` is delivered once, is bounded, and is recoverable by re-asking (§6.3).
 - [ ] A `fetch` naming a `sha256:` uri publishes bytes the holder already holds, and adds a
   second asset rather than rewriting the masked one (§6.1).
 - [ ] A body POSTed to an upload route is bytes, never a message, and starts no turn (§6.1).
@@ -886,13 +985,13 @@ one without reading the rest of this document.
 
 | Term | Meaning |
 | --- | --- |
-| **nudelblase** | One positioned node: a conversation, its assets, its requests, its state and its config. |
+| **nudelblase** | One positioned node: a conversation, its assets, its queries, its state and its config. |
 | **holder** | The peer that owns the node and polls the agent. |
 | **agent** | The peer that does the work and answers with a patch. |
 | **patch** | A partial nudelblase carrying only what changed. |
 | **merge** | Applying a patch to a held object, idempotently. |
 | **asset** | A URI-addressed thing hanging off a nudelblase. |
-| **request** | An action the agent asks the holder to take. |
+| **query** | Information or an action the agent asks the holder for. |
 | **branch** | A child nudelblase with its own context, naming its parent. |
 | **phase** | The agent's reported state: idle, working, error, unknown. |
 | **session header** | `X-Nudelblase-Session`, a stable name for a stateful agent's conversation. |

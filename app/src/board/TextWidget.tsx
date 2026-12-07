@@ -26,6 +26,14 @@ interface TextWidgetProps {
   url: string;
   /** Whether to fetch at all — that is, whether this is big enough to be read. */
   active: boolean;
+  /**
+   * Bytes the caller already holds, which are the ones to show instead of fetching afresh.
+   *
+   * An agent asset the board could not classify is fetched to find out what it is, and those
+   * same bytes are the document: re-fetching them here would ask the peer twice for one file,
+   * and would show nothing at all on a board whose credential the first fetch already spent.
+   */
+  blob?: Blob | null;
 }
 
 /** How much text a 4x widget shows before it stops being a widget and starts scrolling. */
@@ -34,13 +42,34 @@ const MAX_CHARS = 8000;
 /** The largest response we will render, so a huge file cannot hang the tab. */
 const MAX_BYTES = 512 * 1024;
 
-export function TextWidget({ url, active }: TextWidgetProps) {
+export function TextWidget({ url, active, blob }: TextWidgetProps) {
   const [state, setState] = useState<
     { status: 'idle' | 'loading' } | { status: 'ready'; text: string } | { status: 'failed'; reason: string }
   >({ status: 'idle' });
 
   useEffect(() => {
-    if (!active || !url) return;
+    if (!active) return;
+
+    // The bytes are already in hand, so there is nothing to fetch and nothing to abandon —
+    // this is the path a peeked agent asset takes, and it is also what makes a reload show
+    // the document from the store rather than asking the peer again.
+    if (blob) {
+      let live = true;
+      setState({ status: 'loading' });
+      void blob.text().then((text) => {
+        if (live) {
+          setState({
+            status: 'ready',
+            text: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}\n\n… (truncated)` : text,
+          });
+        }
+      });
+      return () => {
+        live = false;
+      };
+    }
+
+    if (!url) return;
 
     // The fetch is abandoned when the widget goes inactive or the URL changes, so a pan
     // that resizes a dozen widgets does not leave a dozen responses to arrive into state
@@ -65,7 +94,7 @@ export function TextWidget({ url, active }: TextWidgetProps) {
       });
 
     return () => controller.abort();
-  }, [active, url]);
+  }, [active, url, blob]);
 
   if (!active) {
     // Big enough to be read is the condition for fetching, so at any smaller size this

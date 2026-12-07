@@ -1,0 +1,32 @@
+capability: query-answering
+domain: board
+summary: The holder's half of PROTOCOL.md section 6 — answering a fetch with bytes and a match by searching what the board holds.
+code:
+  - app/src/board/queryAnswer.ts#answerFor
+  - app/src/board/queryAnswer.ts#answerQueries
+  - app/src/board/queryAnswer.ts#matchSources
+  - app/src/board/queryAnswer.ts#matchesFor
+  - app/src/board/queryAnswer.ts#needsAnswer
+  - app/src/board/queryAnswer.ts#deliverMethod
+  - app/src/board/queryAnswer.ts#withoutSentContent
+  - app/src/board/queryAnswer.ts#MAX_INLINE_BYTES
+  - app/src/board/queryAnswer.ts#toBase64
+  - app/src/board/queryAnswer.ts#describeBytes
+  - app/src/board/queryAnswer.ts#MatchSource
+  - app/src/board/queryAnswer.ts#ReadBytesResult
+tests:
+  - tests/query-answer.test.mjs#base64-encodes like every other implementation, padding and all
+  - tests/query-answer.test.mjs#round-trips bytes that are not text, which is what base64 is for
+  - tests/query-answer.test.mjs#searches the label, the uri and the note, case-insensitively
+  - tests/query-answer.test.mjs#searches the loose assets too, so a file the user dropped on the plane is findable
+  - tests/query-answer.test.mjs#reports the size and kind it knows, so an agent can choose before fetching
+  - tests/query-answer.test.mjs#answers a match with the matches, and never hides "I did not look" behind an empty list
+  - tests/query-answer.test.mjs#refuses a match with no pattern rather than answering every asset
+  - tests/query-answer.test.mjs#answers a fetch with the bytes inline, which needs no path between the peers
+  - tests/query-answer.test.mjs#reports unreadable bytes as unreachable, with a detail, rather than dropping the query
+  - tests/query-answer.test.mjs#refuses bytes past its inline limit, naming the size, instead of inlining a payload
+  - tests/query-answer.test.mjs#refuses a fetch with no uri, and a deliver method this holder does not offer
+  - tests/query-answer.test.mjs#answers only the queries that are waiting, and keeps asking one recoverable
+  - tests/query-answer.test.mjs#clears content that has been sent, and leaves a re-asked query alone
+  - tests/query-answer.test.mjs#leaves an array with nothing to clear identical, so a poll does not re-render for it
+  - tests/query-answer.test.mjs#prefers an inline answer for a fetch, since it is the method that needs no path

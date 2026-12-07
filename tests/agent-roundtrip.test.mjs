@@ -13,14 +13,22 @@ import { after, before, describe, it } from 'node:test';
 
 import { createBlackboardServer } from '../api/server.js';
 import { createBubble, createMessage } from '../app/src/board/factory.ts';
-import { agentEndpoint, mergeAgentReply, pingAgent } from '../app/src/board/merge.ts';
+import {
+  agentEndpoint,
+  clearSentQueryContent,
+  mergeAgentReply,
+  mergeQueryAnswers,
+  pingAgent,
+} from '../app/src/board/merge.ts';
+import { answerQueries } from '../app/src/board/queryAnswer.ts';
+import { normalizeBubble } from '../app/src/board/factory.ts';
 import { SESSION_HEADER } from '../nudelblase/protocol.ts';
 import { boardReducer } from '../app/src/board/store.ts';
 import { normalizeBoard, normalizeAsset } from '../app/src/board/factory.ts';
-import { resolveAssetUrl, assetNeedsCredential, assetBytes } from '../app/src/board/assetFetch.ts';
+import { resolveAssetUrl, assetNeedsCredential, assetBytes, SNIFF_MAX_BYTES, sniffDeps } from '../app/src/board/assetFetch.ts';
 import { byteSource, cacheKeyFor, memoryCache } from '../app/src/board/assetCache.ts';
 import { activityLabel, activityLevel } from '../app/src/board/activity.ts';
-import { drawableKind } from '../app/src/board/model.ts';
+import { drawableKind, kindIsProvisional, looksLikeText, servedAsText, typeSaysNothing } from '../app/src/board/model.ts';
 import { declaredDigest, digestOfUri, isDigestUri, isSha256Hex, verifySha256 } from '../nudelblase/digest.ts';
 import { DEFAULT_PROTOCOL_CONFIG } from '../app/src/board/model.ts';
 
@@ -213,6 +221,29 @@ describe('where an agent-hosted asset bytes are', () => {
     // The one kind deliberately excluded: a capability is declared, not drawn (section 5.4),
     // so re-reading it as its URI's media type would draw a tile the protocol says is not.
     assert.equal(drawableKind({ kind: 'capability', uri: 'skill.md' }), 'capability');
+  });
+
+  it('reads a media-type `kind` as the media type it is, so an extensionless byte route still draws', () => {
+    // section 5 says `kind` SHOULD be a media type (`text/plain`) or a short token (`text`), and
+    // section 5.1 gives an agent's byte route as `/asset/<id>` — which has no extension. A live
+    // agent sent `kind: "text/plain"` on exactly that route; the media type was discarded, the
+    // URI had nothing to say, and the asset drew as `file`. A `file` is a glyph at every scale,
+    // which is why the text file showed as three letters even at 4x.
+    assert.equal(drawableKind({ kind: 'text/plain', uri: '/asset/coso2' }), 'text');
+    assert.equal(drawableKind({ kind: 'image/svg+xml', uri: '/asset/chart' }), 'image');
+    assert.equal(drawableKind({ kind: 'application/json', uri: '/asset/data' }), 'text');
+
+    // A media type the view knows is the *last* word before the URI, and it outranks an extension:
+    // bytes described as a PDF must not be drawn as an image because the path ends `.png`.
+    assert.equal(drawableKind({ kind: 'application/pdf', uri: '/asset/report.png' }), 'file');
+
+    // `mediaType` is read where a producer states it beside a token kind the view does not know.
+    assert.equal(drawableKind({ kind: 'document', uri: '/asset/coso2', mediaType: 'text/plain' }), 'text');
+
+    // A token is not a media type: handing `document` to the media-type reader would answer
+    // `file` from nothing and stop the URI — an extension — being consulted at all.
+    assert.equal(drawableKind({ kind: 'document', uri: 'christmas-shopping-list.txt' }), 'text');
+    assert.equal(drawableKind({ kind: 'document', uri: '/asset/coso2' }), 'file');
   });
 
   it('spends the credential only on an agent asset that has a token', () => {
@@ -502,6 +533,152 @@ describe('polling stability', () => {
     assert.equal(await third.blob.text(), 'a different list');
   });
 
+  it('peeks at an unclassifiable agent asset, and refuses bytes past the peek limit', async () => {
+    // The live case: an agent attached a shopping list as `kind: "document"` — a word this view
+    // does not know — on section 5.1's `/asset/<id>` route, which has no extension. `kind` and
+    // URI both said nothing, so the tile drew a glyph. The bytes are the only word left, and
+    // the served type is what carries it.
+    const asset = { id: 'christmas-shopping-list', kind: 'document', uri: '/asset/christmas-shopping-list', source: 'agent' };
+    const bubble = createBubble({ x: 0, y: 0 });
+    bubble.config.agentUri = 'http://agent.test/api/agent';
+
+    assert.equal(kindIsProvisional(asset), true, 'nothing about this asset can be classified up front');
+    assert.equal(kindIsProvisional({ ...asset, source: 'holder' }), false, 'the board classified a holder asset when it created it');
+
+    const cache = memoryCache();
+    const got = await assetBytes(asset, bubble, undefined, {
+      cache,
+      fetcher: async () => new Response('turkey, sprouts, brandy', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } }),
+    });
+
+    assert.ok(got, 'the peek reads the bytes');
+    assert.equal(servedAsText(got.mediaType), true, 'a textual content-type settles it as text even though the uri says nothing');
+    assert.equal(await got.blob.text(), 'turkey, sprouts, brandy', 'and the same bytes are the document the tile shows');
+
+    // A peek must not pull a whole large file just to learn it is not text. The peer's own
+    // length is the first refusal, and the body is checked too for a peer that sends none.
+    for (const response of [
+      new Response('x', { status: 200, headers: { 'content-length': String(SNIFF_MAX_BYTES + 1), 'content-type': 'application/octet-stream' } }),
+      new Response(new Uint8Array(SNIFF_MAX_BYTES + 1), { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
+    ]) {
+      const refused = await assetBytes(asset, bubble, undefined, { cache: memoryCache(), maxBytes: SNIFF_MAX_BYTES, fetcher: async () => response });
+      assert.equal(refused, null, 'bytes past the peek limit are not read');
+    }
+
+    // An unbounded fetch — one the caller asked for outright — is not turned into a refusal by
+    // a limit that exists for peeks.
+    const unbounded = await assetBytes(asset, bubble, undefined, {
+      cache: memoryCache(),
+      fetcher: async () => new Response(new Uint8Array(SNIFF_MAX_BYTES + 1), { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
+    });
+    assert.ok(unbounded, 'a fetch made for its own sake reads the whole body');
+
+    // Anything that is not text is left alone: an upgraded `image` would draw bytes the URI
+    // never claimed, so only the textual answer is ever promoted.
+    assert.equal(servedAsText('image/png'), false);
+    assert.equal(servedAsText('application/octet-stream'), false);
+    assert.equal(servedAsText(''), false);
+  });
+
+  it('decides by the bytes when the served type says nothing at all', async () => {
+    // The second live case, and the one a served type cannot answer: the agent served a `.md` at
+    // section 5.1's extensionless `/asset/<id>` route, so its server had no extension to guess
+    // from and answered `application/octet-stream`. The type said nothing, so the bytes are the
+    // only witness left — and a markdown file is exactly the thing whose contents are the proof.
+    const asset = { id: 'lista-compras-navidad', kind: 'document', uri: '/asset/lista-compras-navidad', source: 'agent' };
+    const bubble = createBubble({ x: 0, y: 0 });
+    bubble.config.agentUri = 'http://agent.test/api/agent';
+
+    assert.equal(typeSaysNothing('application/octet-stream'), true, 'a generic type is an absence of information');
+    assert.equal(typeSaysNothing(''), true, 'and so is saying nothing');
+    assert.equal(typeSaysNothing('application/octet-stream; charset=utf-8'), true, 'parameters are not the type');
+    // A type that *is* a claim is taken at its word, even when it is not one we can draw.
+    assert.equal(typeSaysNothing('image/png'), false);
+    assert.equal(typeSaysNothing('text/html'), false);
+
+    const cache = memoryCache();
+    const list = '# Lista de compras\n\n- turrón\n- polvorones\n';
+    const got = await assetBytes(asset, bubble, undefined, {
+      cache,
+      recordText: true,
+      fetcher: async () => new Response(list, { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
+    });
+
+    assert.ok(got, 'the peek reads the bytes');
+    assert.equal(got.text, true, 'markdown opens as text, so the tile may show it');
+
+    // The bug a live board found, pinned: with a **token** in the page — direct mode, the default
+    // — the peek's fetch is credentialed, so it is not capped. `recordText` was gated on that same
+    // cap, so the verdict was dropped, `entry.text` stayed undefined, and a fetched document was
+    // never promoted. The network showed a good 200 while the tile stayed a black square. The cap
+    // is about cost and the verdict is about what the bytes are, so they are decided separately.
+    assert.deepEqual(sniffDeps(true, false), { recordText: true }, 'a credentialed peek still records the verdict');
+    assert.deepEqual(sniffDeps(true, true), { maxBytes: SNIFF_MAX_BYTES, recordText: true }, 'an uncosted peek records it too, and is capped');
+    assert.deepEqual(sniffDeps(false, false), {}, 'a fetch that is not a peek neither caps nor judges');
+
+    // And end to end, through the credentialed path that failed: the verdict must still be filed.
+    const credentialed = await assetBytes(
+      asset,
+      bubble,
+      'secret',
+      { cache: memoryCache(), ...sniffDeps(true, false), fetcher: async () => new Response(list, { status: 200, headers: { 'content-type': 'application/octet-stream' } }) },
+    );
+    assert.equal(credentialed?.text, true, 'a token in the page must not lose the text verdict');
+
+    // The verdict is filed with the bytes, so the next render reads a flag rather than the file.
+    const again = await assetBytes(asset, bubble, undefined, {
+      cache,
+      recordText: true,
+      fetcher: async () => {
+        throw new Error('a cached verdict must not re-fetch');
+      },
+    });
+    assert.ok(again);
+    assert.equal(again.text, true);
+
+    // A binary is not promoted. A NUL byte is the classic marker, and no text format has one.
+    const binary = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x1a, 0x0a]);
+    assert.equal(looksLikeText(binary), false, 'a NUL byte means binary, whatever else is in the window');
+
+    // Strict UTF-8, so arbitrary bytes do not pass as text just for being mostly printable —
+    // and a character straddling the window's end is not invalid text, so trailing bytes are
+    // trimmed before the verdict is given.
+    assert.equal(looksLikeText(new Uint8Array([0x41, 0xff, 0xfe, 0x42])), false, 'invalid UTF-8 is not text');
+    // A window cut mid-character is the one thing forgiven, because that is the reader's own
+    // edge rather than the file's content — and only that: the byte before the fragment must be
+    // a lead byte whose continuations are exactly what is left. A payload too big for the window
+    // is otherwise still refused, which is what keeps arbitrary bytes from passing by being long.
+    // `€` is three bytes, so encoding and then dropping the last one leaves a lead byte with
+    // fewer continuations than it expects — a character the window cut, not a broken file.
+    assert.equal(looksLikeText(new TextEncoder().encode('hola\u20ac').slice(0, 6)), true, 'an unfinished trailing character is forgiven');
+    assert.equal(looksLikeText(new Uint8Array([0x41, 0x41, 0x41, 0xff])), false, 'a broken byte before the tail is still a refusal');
+    assert.equal(looksLikeText(new TextEncoder().encode('hola, «ñ» €')), true, 'real multi-byte text is text');
+    assert.equal(looksLikeText(new Uint8Array(0)), true, 'an empty file is trivially readable');
+
+    // A `text` agent asset must be read through `assetBytes` even with **no** credential in the
+    // page. `TextWidget` renders contents by fetching the URI itself, and a bare `fetch` cannot
+    // carry the §9 header — so leaving this kind to stream would be leaving the one kind that
+    // must show its contents to a request that cannot be authorised. It was a real gap: a
+    // proxy-mode board (no page-side token) drew nothing for a text asset the agent attached.
+    const plainText = { id: 'a1', kind: 'text', uri: '/asset/a1', source: 'agent' };
+    assert.equal(assetNeedsCredential(plainText, resolveAssetUrl(plainText, bubble), undefined), false, 'no token, nothing to spend');
+    const readThrough = await assetBytes(plainText, bubble, undefined, {
+      cache: memoryCache(),
+      fetcher: async () => new Response('hola', { status: 200, headers: { 'content-type': 'text/plain' } }),
+    });
+    assert.ok(readThrough, 'a text agent asset is fetched through the board reader, not left to the widget');
+    assert.equal(await readThrough.blob.text(), 'hola');
+
+    // A binary served with no type keeps its glyph: nothing is promoted on the strength of "we
+    // did not know", only on the strength of the bytes actually reading as text.
+    const png = await assetBytes(asset, bubble, undefined, {
+      cache: memoryCache(),
+      recordText: true,
+      fetcher: async () => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x1a]), { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
+    });
+    assert.equal(png?.text, false, 'a png behind a generic type is not shown as a document');
+  });
+
   it('reports unreachable rather than drawing bytes that fail their own digest', async () => {
     // §5.3: bytes that do not hash to what the document names MUST NOT be drawn. The cache is
     // not exempt — an unverified blob written there would be served as the asset for ever.
@@ -522,6 +699,30 @@ describe('polling stability', () => {
   it('keeps agent defaults sane', () => {
     assert.equal(DEFAULT_PROTOCOL_CONFIG.autoPoll, true);
     assert.ok(DEFAULT_PROTOCOL_CONFIG.pollMs >= 250, 'polling faster than 4Hz is abusive');
+  });
+
+  it('carries the holder answers back to the agent on the very next poll', async () => {
+    // The loop §6 exists for: the agent asks in a reply, the holder answers, and the next poll
+    // carries the answer. This is the join between the answering (`queryAnswer.ts`) and the wire
+    // — the answered Bubble is what goes out, not the one that arrived with the question.
+    const bubble = normalizeBubble({
+      x: 0,
+      y: 0,
+      assets: [{ id: 'a1', kind: 'text', uri: '/api/content/a1', label: 'revenue.csv' }],
+      query: [{ id: 'q1', kind: 'match', pattern: 'revenue', state: 'requested' }],
+    });
+
+    const answers = await answerQueries(bubble, [], { readBytes: async () => null });
+    const outgoing = mergeQueryAnswers(bubble, answers);
+
+    assert.equal(outgoing.query[0].state, 'fulfilled');
+    assert.deepEqual(outgoing.query[0].content.matches, [
+      { uri: '/api/content/a1', label: 'revenue.csv', kind: 'text' },
+    ]);
+    // The question survives beside its answer, because the merge is by id: a reader of the
+    // merged document sees what was asked next to what came back.
+    assert.equal(outgoing.query[0].pattern, 'revenue');
+    assert.equal(bubble.query[0].state, 'requested', 'the input is not mutated');
   });
 
   it('never hands a raw asset uri to a media element, in any view', async () => {

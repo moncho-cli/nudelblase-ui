@@ -63,8 +63,9 @@ const ASSET_KINDS = new Set(['image', 'video', 'audio', 'iframe', 'text', 'file'
 const ASSET_SOURCES = new Set(['holder', 'agent']);
 const MESSAGE_ROLES = new Set(['user', 'agent', 'system']);
 const AGENT_PHASES = new Set(['idle', 'working', 'error', 'unknown']);
-const REQUEST_KINDS = new Set(['fetch', 'branch']);
-const REQUEST_STATES = new Set(['requested', 'fulfilled', 'refused', 'unreachable']);
+const QUERY_KINDS = new Set(['fetch', 'match', 'branch']);
+const QUERY_STATES = new Set(['requested', 'fulfilled', 'refused', 'unreachable']);
+const QUERY_DELIVERS = new Set(['asset', 'upload', 'content']);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -345,62 +346,167 @@ export function validateState(state: unknown, path = 'state'): ValidationIssue[]
 }
 
 /**
- * Validate the `requests` member, from `PROTOCOL.md` §6.
+ * Validate the `query` member, from `PROTOCOL.md` §6.
  *
- * Every member is checked for shape, and the two vocabularies are closed: an unknown `kind`
- * leaves the holder unable to act, and an unknown `state` leaves it unable to tell an answered
- * request from an open one. A `fetch` without a `uri` is a request to fetch nothing, which is a
- * refusal rather than a warning — there is no sensible thing for the holder to do with it.
+ * Every member is checked for shape, and the vocabularies are closed: an unknown `kind` leaves
+ * the holder unable to act, and an unknown `state` leaves it unable to tell an answered query
+ * from an open one. A `fetch` without a `uri` is a query to fetch nothing, and a `match`
+ * without a `pattern` is a search for nothing — refusals rather than warnings, because there is
+ * no sensible thing for the holder to do with either.
+ *
+ * §6.3's `content` rules are enforced here as well as in the merge, because they are the rules
+ * a *producer* must keep: `content` on a `requested` query is a holder answering a question it
+ * has not been asked yet, and a reply the agent sends with `content` is an agent pretending to
+ * be its own holder. Neither is a shape §6 allows.
  */
-export function validateRequests(requests: unknown, path = 'requests'): ValidationIssue[] {
+export function validateQueries(queries: unknown, path = 'query'): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
-  if (requests === undefined) return issues;
-  if (!Array.isArray(requests)) {
-    return [{ path, message: '`requests` must be an array', severity: 'error' }];
+  if (queries === undefined) return issues;
+  if (!Array.isArray(queries)) {
+    return [{ path, message: '`query` must be an array', severity: 'error' }];
   }
 
-  requests.forEach((request, index) => {
+  queries.forEach((query, index) => {
     const at = `${path}[${index}]`;
-    if (!isPlainObject(request)) {
-      issues.push({ path: at, message: 'a request must be an object', severity: 'error' });
+    if (!isPlainObject(query)) {
+      issues.push({ path: at, message: 'a query must be an object', severity: 'error' });
       return;
     }
 
-    if (!isNonEmptyString(request.id)) {
-      issues.push({ path: `${at}.id`, message: 'a request needs a non-empty `id`', severity: 'error' });
+    if (!isNonEmptyString(query.id)) {
+      issues.push({ path: `${at}.id`, message: 'a query needs a non-empty `id`', severity: 'error' });
     }
 
-    if (!REQUEST_KINDS.has(String(request.kind))) {
+    if (!QUERY_KINDS.has(String(query.kind))) {
       issues.push({
         path: `${at}.kind`,
-        message: `unknown kind "${request.kind}"; expected one of ${[...REQUEST_KINDS].join(', ')}`,
+        message: `unknown kind "${query.kind}"; expected one of ${[...QUERY_KINDS].join(', ')}`,
         severity: 'error',
       });
     }
 
-    if (!REQUEST_STATES.has(String(request.state))) {
+    if (!QUERY_STATES.has(String(query.state))) {
       issues.push({
         path: `${at}.state`,
-        message: `unknown state "${request.state}"; expected one of ${[...REQUEST_STATES].join(', ')}`,
+        message: `unknown state "${query.state}"; expected one of ${[...QUERY_STATES].join(', ')}`,
         severity: 'error',
       });
     }
 
-    if (request.kind === 'fetch' && !isNonEmptyString(request.uri)) {
-      issues.push({ path: `${at}.uri`, message: 'a `fetch` request needs a `uri` to fetch', severity: 'error' });
+    if (query.kind === 'fetch' && !isNonEmptyString(query.uri)) {
+      issues.push({ path: `${at}.uri`, message: 'a `fetch` query needs a `uri` to fetch', severity: 'error' });
     }
 
-    if (request.uri !== undefined && !isNonEmptyString(request.uri)) {
+    if (query.kind === 'match' && !isNonEmptyString(query.pattern)) {
+      issues.push({ path: `${at}.pattern`, message: 'a `match` query needs a `pattern` to search for', severity: 'error' });
+    }
+
+    if (query.uri !== undefined && !isNonEmptyString(query.uri)) {
       issues.push({ path: `${at}.uri`, message: '`uri`, when given, must not be empty', severity: 'error' });
     }
 
-    for (const key of ['why', 'detail']) {
-      if (request[key] !== undefined && typeof request[key] !== 'string') {
+    if (query.pattern !== undefined && !isNonEmptyString(query.pattern)) {
+      issues.push({ path: `${at}.pattern`, message: '`pattern`, when given, must not be empty', severity: 'error' });
+    }
+
+    if (query.deliver !== undefined && !QUERY_DELIVERS.has(String(query.deliver))) {
+      issues.push({
+        path: `${at}.deliver`,
+        message: `unknown deliver "${query.deliver}"; expected one of ${[...QUERY_DELIVERS].join(', ')}`,
+        severity: 'error',
+      });
+    }
+
+    if (query.deliver === 'upload' && !isNonEmptyString(query.uploadUri)) {
+      issues.push({
+        path: `${at}.uploadUri`,
+        message: '`deliver: "upload"` needs an `uploadUri` to POST to (§6.1)',
+        severity: 'error',
+      });
+    }
+
+    for (const key of ['why', 'detail', 'uploadUri']) {
+      if (query[key] !== undefined && typeof query[key] !== 'string') {
         issues.push({ path: `${at}.${key}`, message: `\`${key}\` must be a string`, severity: 'error' });
       }
     }
+
+    // §6.3: `content` is the holder's answer, so it cannot appear on a query still `requested`.
+    // A holder that has the answer says so by moving the `state`; leaving the state open while
+    // attaching the bytes is two contradictory statements about the same query.
+    if (query.content !== undefined) {
+      if (query.state === 'requested') {
+        issues.push({
+          path: `${at}.content`,
+          message: '`content` is an answer: it cannot appear on a `requested` query (§6.3)',
+          severity: 'error',
+        });
+      }
+      issues.push(...validateQueryContent(query.content, `${at}.content`));
+    }
   });
+
+  return issues;
+}
+
+/**
+ * Validate §6.3's `content` member — the holder's answer, in one member for both kinds.
+ *
+ * The two vocabularies are checked for type rather than for meaning: a `matches` list on a
+ * `fetch` is odd but harmless, and refusing it would be this validator inventing a rule §6.3
+ * does not state. What *is* refused is a `content` that carries no answer at all — an object
+ * with neither bytes nor matches, which says "here is your answer" and hands over nothing.
+ */
+export function validateQueryContent(content: unknown, path: string): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+
+  if (!isPlainObject(content)) {
+    return [{ path, message: '`content` must be an object', severity: 'error' }];
+  }
+
+  for (const key of ['contentType', 'base64', 'text']) {
+    if (content[key] !== undefined && typeof content[key] !== 'string') {
+      issues.push({ path: `${path}.${key}`, message: `\`${key}\` must be a string`, severity: 'error' });
+    }
+  }
+
+  if (content.bytes !== undefined && (!isFiniteNumber(content.bytes) || (content.bytes as number) < 0)) {
+    issues.push({ path: `${path}.bytes`, message: '`bytes` must be a non-negative number', severity: 'error' });
+  }
+
+  if (content.matches !== undefined) {
+    if (!Array.isArray(content.matches)) {
+      issues.push({ path: `${path}.matches`, message: '`matches` must be an array', severity: 'error' });
+    } else {
+      content.matches.forEach((match, index) => {
+        const at = `${path}.matches[${index}]`;
+        if (!isPlainObject(match)) {
+          issues.push({ path: at, message: 'a match must be an object', severity: 'error' });
+          return;
+        }
+        if (!isNonEmptyString(match.uri)) {
+          issues.push({ path: `${at}.uri`, message: 'a match needs the `uri` it matched', severity: 'error' });
+        }
+        if (match.bytes !== undefined && (!isFiniteNumber(match.bytes) || (match.bytes as number) < 0)) {
+          issues.push({ path: `${at}.bytes`, message: '`bytes` must be a non-negative number', severity: 'error' });
+        }
+      });
+    }
+  }
+
+  // An answer with nothing in it is the one shape worth refusing: `content` exists to carry
+  // bytes or matches, and an empty object would let a holder say `fulfilled` while handing
+  // over nothing, which reads to the agent exactly like an answer that never arrived.
+  const carriesNothing =
+    content.base64 === undefined && content.text === undefined && content.matches === undefined;
+  if (carriesNothing) {
+    issues.push({
+      path,
+      message: '`content` must carry something: `base64`, `text` or `matches` (§6.3)',
+      severity: 'error',
+    });
+  }
 
   return issues;
 }
@@ -538,7 +644,7 @@ export function validateNudelblase(input: unknown, against?: ProtocolVersion): V
 
   issues.push(...validateProtocolConfig(candidate.config));
   issues.push(...validateState(candidate.state));
-  issues.push(...validateRequests(candidate.requests));
+  issues.push(...validateQueries(candidate.query));
 
   return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
 }
@@ -627,8 +733,8 @@ export function validateReply(input: unknown): ValidationResult {
   // Like an asset, a request an agent adds may omit nothing but its own `id`... which it may
   // not: a request the holder cannot key would append a twin on every poll, so an idless one
   // is refused rather than quietly assigned one.
-  if (reply.requests !== undefined) {
-    issues.push(...validateRequests(reply.requests));
+  if (reply.query !== undefined) {
+    issues.push(...validateQueries(reply.query));
   }
 
   return { ok: !issues.some((issue) => issue.severity === 'error'), issues };

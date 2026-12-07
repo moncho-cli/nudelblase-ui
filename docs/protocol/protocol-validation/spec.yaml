@@ -8,7 +8,8 @@ code:
   - nudelblase/validate.ts#validateMessage
   - nudelblase/validate.ts#validateProtocolConfig
   - nudelblase/validate.ts#validateState
-  - nudelblase/validate.ts#validateRequests
+  - nudelblase/validate.ts#validateQueries
+  - nudelblase/validate.ts#validateQueryContent
   - nudelblase/validate.ts#validateAssets
   - nudelblase/validate.ts#validateOneMessage
   - nudelblase/validate.ts#ValidationIssue
@@ -31,7 +32,10 @@ tests:
   - tests/nudelblase-validate.test.mjs#warns on a localhost URI, which resolves to the reader and not the serving peer
   - tests/nudelblase-validate.test.mjs#warns on a large inline data: URI, which travels in the document on every poll
   - tests/nudelblase-validate.test.mjs#warns on a config key no side claims, but never on a view key
-  - tests/nudelblase-validate.test.mjs#refuses a request that names an unknown kind or state, and a fetch with no uri
-  - tests/nudelblase-validate.test.mjs#accepts a conforming request, and a branch needs no uri
-  - tests/nudelblase-validate.test.mjs#requires a request to name itself, since the id is what it merges on
+  - tests/nudelblase-validate.test.mjs#refuses a query that names an unknown kind or state, a fetch with no uri, and a match with no pattern
+  - tests/nudelblase-validate.test.mjs#accepts a conforming query, and a branch needs neither a uri nor a pattern
+  - tests/nudelblase-validate.test.mjs#validates the three delivery methods, and an upload with nowhere to POST
+  - tests/nudelblase-validate.test.mjs#refuses `content` on a requested query, since an answer is not a question (§6.3)
+  - tests/nudelblase-validate.test.mjs#refuses a `content` that carries nothing, and accepts both of the things it may carry
+  - tests/nudelblase-validate.test.mjs#requires a query to name itself, since the id is what it merges on
   - tests/nudelblase-validate.test.mjs#assertValid throws a message naming every defect, not just the first

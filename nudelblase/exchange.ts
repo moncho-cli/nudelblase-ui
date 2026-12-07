@@ -45,7 +45,7 @@ import {
   type MessageRole,
   type Nudelblase,
   type NudelblaseConfig,
-  type NudelblaseRequest,
+  type NudelblaseQuery,
   type NudelblaseState,
 } from './model.ts';
 
@@ -63,8 +63,8 @@ export interface ReplyPatch {
   config?: Partial<NudelblaseConfig>;
   /** The agent's own report; replaced wholesale, never merged key by key (§3.3). */
   state?: NudelblaseState;
-  /** What the agent needs the holder to do; keyed by `id`, like assets (§3.3, §6). */
-  requests?: Array<Partial<NudelblaseRequest>>;
+  /** What the agent needs from the holder; keyed by `id`, like assets (§3.3, §6). */
+  query?: Array<Partial<NudelblaseQuery>>;
 }
 
 /**
@@ -236,89 +236,101 @@ function normalizeAssetReply(candidate: Partial<Asset>, fallback?: Asset): Asset
  * in the board — the protocol must not require a layout to merge.
  */
 /**
- * Union two request lists by id, with the reply winning — the same rule as assets (§3.3).
+ * Union two query lists by id, with the reply winning — the same rule as assets (§3.3).
  *
- * A request an agent re-issues on every poll is the *same* request, so an existing id is
- * updated in place rather than appended as a twin. That is also how the holder moves a
- * request on: it sets a new `state` on the id the agent already has, and the agent sees the
- * outcome on the next poll without a second channel.
+ * A query an agent re-issues on every poll is the *same* query, so an existing id is updated
+ * in place rather than appended as a twin. That is also how the holder answers one: it sets a
+ * new `state` (and, for `deliver: "content"`, the `content` itself) on the id the agent already
+ * has, and the agent sees the answer on the next poll without a second channel.
  *
- * A request that cannot even name itself is skipped: an idless request could not be keyed,
- * so it would append a fresh twin on every poll.
+ * A query that cannot even name itself is skipped: an idless query could not be keyed, so it
+ * would append a fresh twin on every poll.
  */
-export function mergeRequests(
-  base: NudelblaseRequest[],
-  incoming: Array<Partial<NudelblaseRequest>> | undefined,
-): NudelblaseRequest[] {
-  const incomingRequests = replyList<Partial<NudelblaseRequest>>(incoming);
-  if (incomingRequests.length === 0) return base;
+export function mergeQueries(
+  base: NudelblaseQuery[],
+  incoming: Array<Partial<NudelblaseQuery>> | undefined,
+): NudelblaseQuery[] {
+  const incomingQueries = replyList<Partial<NudelblaseQuery>>(incoming);
+  if (incomingQueries.length === 0) return base;
 
-  const byId = new Map(base.map((request) => [request.id, request]));
-  const order = base.map((request) => request.id);
+  const byId = new Map(base.map((query) => [query.id, query]));
+  const order = base.map((query) => query.id);
 
-  for (const candidate of incomingRequests) {
+  for (const candidate of incomingQueries) {
     if (!isNonEmptyId(candidate?.id)) continue;
     const existing = byId.get(candidate.id as string);
-    byId.set(candidate.id as string, normalizeRequestReply(candidate as NudelblaseRequest, existing));
+    byId.set(candidate.id as string, normalizeQueryReply(candidate as NudelblaseQuery, existing));
     if (!existing) order.push(candidate.id as string);
   }
 
-  return order.map((id) => byId.get(id)).filter((request): request is NudelblaseRequest => Boolean(request));
+  return order.map((id) => byId.get(id)).filter((query): query is NudelblaseQuery => Boolean(query));
 }
 
-/** Whether a value is a usable request id — non-empty, and not just whitespace. */
+/** Whether a value is a usable query id — non-empty, and not just whitespace. */
 function isNonEmptyId(value: unknown): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
 /**
- * Fill a request in from a reply, keeping what the reply left out — as with an asset (§3.3).
+ * Fill a query in from a reply, keeping what the reply left out — as with an asset (§3.3).
  *
- * `fallback` is the request being updated: a reply that only changes `why` must not blank the
+ * `fallback` is the query being updated: a reply that only changes `why` must not blank the
  * `uri`, or the holder would fulfil a fetch against nothing. `kind` and `state` default to the
- * protocol's starting point when neither the reply nor the held request says otherwise.
+ * protocol's starting point when neither the reply nor the held query says otherwise.
+ *
+ * `content` is deliberately **not** carried over from the fallback. §6.3 makes it delivered
+ * once: the holder keeps the `state` that says it answered and drops the bytes, so a later
+ * reply that says nothing about `content` is the document saying the bytes are gone — and a
+ * fallback that reinstated them would re-send a payload on every poll, which is exactly what
+ * §6.3 forbids.
  */
-function normalizeRequestReply(
-  candidate: Partial<NudelblaseRequest>,
-  fallback?: NudelblaseRequest,
-): NudelblaseRequest {
+function normalizeQueryReply(
+  candidate: Partial<NudelblaseQuery>,
+  fallback?: NudelblaseQuery,
+): NudelblaseQuery {
   return {
     id: String(candidate.id ?? fallback?.id ?? ''),
     kind: candidate.kind ?? fallback?.kind ?? 'fetch',
     state: candidate.state ?? fallback?.state ?? 'requested',
     ...((candidate.why ?? fallback?.why) ? { why: candidate.why ?? fallback?.why } : {}),
     ...((candidate.uri ?? fallback?.uri) ? { uri: candidate.uri ?? fallback?.uri } : {}),
+    ...((candidate.pattern ?? fallback?.pattern) ? { pattern: candidate.pattern ?? fallback?.pattern } : {}),
+    ...((candidate.deliver ?? fallback?.deliver) ? { deliver: candidate.deliver ?? fallback?.deliver } : {}),
+    ...((candidate.uploadUri ?? fallback?.uploadUri) ? { uploadUri: candidate.uploadUri ?? fallback?.uploadUri } : {}),
+    // §6.3: delivered once. Only what this reply carries, never the held copy.
+    ...(candidate.content !== undefined ? { content: candidate.content } : {}),
     ...((candidate.detail ?? fallback?.detail)
       ? { detail: candidate.detail ?? fallback?.detail }
       : {}),
   };
 }
 
-/** Convenience for an agent asking the holder to fetch something (§6). */
-export function replyRequest(
-  kind: NudelblaseRequest['kind'],
-  { uri, why }: { uri?: string; why?: string } = {},
-): Partial<NudelblaseRequest> {
+/** Convenience for an agent asking the holder for something (§6). */
+export function replyQuery(
+  kind: NudelblaseQuery['kind'],
+  { uri, pattern, why }: { uri?: string; pattern?: string; why?: string } = {},
+): Partial<NudelblaseQuery> {
   return {
-    id: newId('req'),
+    id: newId('qry'),
     kind,
     state: 'requested',
     ...(uri ? { uri } : {}),
+    ...(pattern ? { pattern } : {}),
     ...(why ? { why } : {}),
   };
 }
 
 /**
- * The `requests` member of a merged nudelblase, as a spreadable fragment.
+ * The `query` member of a merged nudelblase, as a spreadable fragment.
  *
  * Kept separate so `mergeReply` stays a readable list of members, and so the "absent rather
  * than an explicit `undefined`" rule is stated in one place: a document where nobody has asked
- * for anything carries no `requests` key at all, rather than an empty array that a reader has
- * to know means the same thing.
+ * for anything carries no `query` key at all, rather than an empty array that a reader has to
+ * know means the same thing.
  */
-function mergeRequestMember(nudelblase: Nudelblase, reply: ReplyPatch): { requests?: NudelblaseRequest[] } {
-  const merged = mergeRequests(nudelblase.requests ?? [], reply.requests);
-  return merged.length > 0 ? { requests: merged } : {};
+function mergeQueryMember(nudelblase: Nudelblase, reply: ReplyPatch): { query?: NudelblaseQuery[] } {
+  const merged = mergeQueries(nudelblase.query ?? [], reply.query);
+  return merged.length > 0 ? { query: merged } : {};
 }
 
 export function mergeReply(
@@ -368,9 +380,9 @@ export function mergeReply(
       ),
     },
     assets: mergeAssets(nudelblase.assets, reply.assets),
-    // Requests merge by id like assets, so a re-issued request is an update to the one the
+    // Queries merge by id like assets, so a re-issued query is an update to the one the
     // holder already has, and the holder's own `fulfilled`/`refused` on it survives (§6).
-    ...mergeRequestMember(nudelblase, reply),
+    ...mergeQueryMember(nudelblase, reply),
     config: { ...nudelblase.config, ...configPatch },
     // Absent when neither the reply nor the held object has a report, so "no state" stays
     // the absence of the key rather than an explicit `undefined`.

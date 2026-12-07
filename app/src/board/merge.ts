@@ -14,14 +14,15 @@
  *
  * Keeping the rules in the realm means an agent implementer reads one definition. If
  * this file restated them, the two would drift and the protocol would be a lie.
- */import { mergeReply, type ReplyPatch } from '../../../nudelblase/exchange.ts';
+ */import { mergeQueries, mergeReply, type ReplyPatch } from '../../../nudelblase/exchange.ts';
 import {
   SESSION_HEADER,
   agentEndpoint as protocolAgentEndpoint,
 } from '../../../nudelblase/protocol.ts';
 
 import { createAsset, createMessage } from './factory.ts';
-import type { Asset, Bubble, ConversationMessage } from './model.ts';
+import type { Asset, Bubble, ConversationMessage, NudelblaseQuery } from './model.ts';
+import { withoutSentContent } from './queryAnswer.ts';
 
 /** The shape an agent is allowed to answer with — the protocol's patch. */
 export type AgentBubblePatch = ReplyPatch;
@@ -117,4 +118,31 @@ export function agentMessage(text: string): ConversationMessage {
 
 // Re-exported so the board's callers keep one import for the channel. The rules
 // themselves are the realm's; these names are here for convenience only.
-export { mergeAssets, mergeMessages } from '../../../nudelblase/exchange.ts';
+export { mergeAssets, mergeMessages, mergeQueries } from '../../../nudelblase/exchange.ts';
+
+/**
+ * Write the holder's answers onto a Bubble, merging by `id` as §6 requires.
+ *
+ * The answers carry the id of the query they answer, so the merge replaces the question in
+ * place rather than appending an answer beside it — which is what keeps a poll idempotent: an
+ * answer delivered twice is the same answer, not a second one.
+ */
+export function mergeQueryAnswers(bubble: Bubble, answers: NudelblaseQuery[]): Bubble {
+  if (answers.length === 0) return bubble;
+  const merged = mergeQueries(bubble.query ?? [], answers) as NudelblaseQuery[];
+  return { ...bubble, query: merged };
+}
+
+/**
+ * Clear the `content` a poll has carried, so an inline answer is delivered exactly once.
+ *
+ * §6.3 is explicit that re-sending the bytes would turn the inline answer back into the payload
+ * problem §5.3 exists to solve, and this is where that is made true: the answer goes out with the
+ * poll, and the bytes are dropped before the next one. Returns the same Bubble when there is
+ * nothing to clear, so a poll that carried no answers does not churn the board.
+ */
+export function clearSentQueryContent(bubble: Bubble): Bubble {
+  const query = bubble.query ?? [];
+  const next = withoutSentContent(query);
+  return next === query ? bubble : { ...bubble, query: next };
+}

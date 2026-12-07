@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ASSET_SCALES, normalizeAssetScale } from './model.ts';
+import { ASSET_SCALES, readableScale } from './model.ts';
 import type { Asset, AssetScale, Bubble } from './model.ts';
 
 /**
@@ -140,7 +140,10 @@ export function AssetToolbar({
           <span className="asset-panel__scale-label">size</span>
           <div className="asset-panel__scale-steps" role="group" aria-label="Asset size">
             {ASSET_SCALES.map((step) => {
-              const active = normalizeAssetScale(asset.scale) === step;
+              // The step that is *on* is the one being drawn, not the one stored: a document
+              // stating no scale is shown at the readable size, so claiming 1× while the board
+              // draws 2× would make the panel argue with the board (`model.ts#readableScale`).
+              const active = readableScale(asset) === step;
               return (
                 <button
                   key={step}

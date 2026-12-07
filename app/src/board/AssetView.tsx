@@ -5,7 +5,10 @@ import { useAssetBytes } from './assetFetch.ts';
 import { aspectBox, assetAspect, clampAspect, tileSizeFor } from './geometry.ts';
 import {
   drawableKind,
-  normalizeAssetScale,
+  kindIsProvisional,
+  readableScale,
+  servedAsText,
+  typeSaysNothing,
   type Asset,
   type AssetKind,
   type AssetScale,
@@ -84,16 +87,35 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
    * identity and for the round trip back to the agent; only the drawing decides by the URI.
    * The rule is `app/src/board/model.ts#drawableKind`.
    */
-  const drawAs = drawableKind(asset);
-  const size = asset.width || sizeForKind(drawAs);
+  const declared = drawableKind(asset);
   // A capability is declared, not drawn, so its bytes are not wanted until something
   // *invokes* it — which is not a thing this board does yet (§5.4, and PROTOCOL.md §16).
-  const wantsBytes = !declaresRatherThanShows(drawAs);
-  // Where the bytes are, and — for a credentialed agent asset — the fetched object URL of
-  // them. A public asset is left to the browser to stream; see `assetFetch.ts#useAssetBytes`.
-  const bytes = useAssetBytes(asset, bubble, agentToken, wantsBytes);
+  const wantsBytes = !declaresRatherThanShows(declared);
+
+  // An agent asset whose `kind` *and* URI both say nothing — a `document` on §5.1's
+  // extensionless `/asset/<id>` route — still has one word left about it: the type its bytes
+  // were served as. So the fetch doubles as a **peek**, and where a download has already
+  // stored the bytes the cache answers it, which is why what the user can save is also what
+  // the tile can show.
+  const probe = kindIsProvisional(asset);
+  const bytes = useAssetBytes(asset, bubble, agentToken, wantsBytes, probe);
   const url = bytes.url;
-  const scale = normalizeAssetScale(asset.scale);
+
+  // The bytes outrank the guess this time, in the order of how much each tells us. A peer that
+  // *said* `text/plain` was describing its own file, so that is taken at its word. A peer that
+  // said `application/octet-stream` — which is what an extensionless `/asset/<id>` route gets
+  // from a server with no extension to guess from — said nothing at all, and the bytes are then
+  // the only witness: `entry.text` is what reading their opening decided.
+  const entry = bytes.entry;
+  const servedText =
+    probe &&
+    entry !== null &&
+    (servedAsText(entry.mediaType) || (typeSaysNothing(entry.mediaType) && entry.text === true));
+  const drawAs: AssetKind = servedText ? 'text' : declared;
+  const size = asset.width || sizeForKind(drawAs);
+  // The size this tile is *drawn* at, which lifts a document the agent attached without stating
+  // a scale — otherwise a perfectly readable file arrives as a 1× glyph (`model.ts#readableScale`).
+  const scale = readableScale(asset);
 
   /**
    * The shape the card is drawn in.
@@ -123,8 +145,10 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
 
   // A tile is only worth fetching a document into once it is big enough to read one in.
   // A 1x tile is an icon whatever it holds, so the bytes stay unfetched until a scale
-  // makes them worth it — see `app/src/board/TextWidget.tsx`.
-  const roomToRead = scale >= 2;
+  // makes them worth it — see `app/src/board/TextWidget.tsx`. A text tile is deliberately
+  // `data-readable`, which is what makes it fill its slot and scroll its own contents
+  // (`.asset[data-readable='yes'] .asset__body`, `app/src/styles/assets.css`).
+  const roomToRead = drawAs === 'text' && scale >= 2;
 
   // A URL that changes (blob resolved, or the agent replaced it) deserves a
   // fresh chance to load rather than staying stuck in the broken state.
@@ -161,11 +185,13 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
         // that keeps the full square; everything else takes the shape of what it shows.
         style={roomToRead ? undefined : { width: cardBox.width, height: cardBox.height }}
       >
-        {drawAs === 'text' ? (
-          // A document is its contents, so it is shown rather than described. The
-          // `width`/`height` hints are deliberately ignored here: they describe the
-          // intrinsic size of a *picture*, and using them would letterbox a text box.
-          <TextWidget url={url} active={roomToRead} />
+          {drawAs === 'text' ? (
+            // A document is its contents, so it is shown rather than described. The
+            // `width`/`height` hints are deliberately ignored here: they describe the
+            // intrinsic size of a *picture*, and using them would letterbox a text box.
+            // The held bytes go in rather than being fetched again — they are the same file,
+            // already read once to answer what this asset is (`TextWidget.tsx`).
+            <TextWidget url={url} active={roomToRead} blob={bytes.entry?.blob ?? null} />
         ) : drawAs === 'image' && !broken ? (
           <img
             src={url}

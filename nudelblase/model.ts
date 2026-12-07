@@ -292,42 +292,104 @@ export interface NudelblaseState {
 }
 
 /**
- * What an agent is asking the holder to do, from `PROTOCOL.md` §6.
+ * What an agent is asking the holder for, from `PROTOCOL.md` §6.
  *
- * `fetch` retrieves the bytes at `uri`; `branch` creates a child nudelblase. The vocabulary
- * is closed because the holder has to know which action to take.
+ * `fetch` retrieves the bytes at `uri`; `match` searches what the holder holds and reports
+ * what matched; `branch` creates a child nudelblase. The vocabulary is closed because the
+ * holder has to know which action to take.
  */
-export type RequestKind = 'fetch' | 'branch';
+export type QueryKind = 'fetch' | 'match' | 'branch';
 
 /**
- * Where a request is in its life. The agent issues `requested`; the holder moves it on, and
+ * How a `fetch`'s bytes should reach the agent (§6.1).
+ *
+ * The agent states a preference and **MUST accept any method the holder uses**: `asset` adds
+ * an asset to the next poll, `upload` POSTs to the agent's own `uploadUri`, and `content`
+ * rides the poll itself. The last is the method that works when there is no network path
+ * between the peers at all, which is the whole reason it exists.
+ */
+export type QueryDeliver = 'asset' | 'upload' | 'content';
+
+/**
+ * Where a query is in its life. The agent issues `requested`; the holder moves it on, and
  * the agent sees the outcome on the next poll.
  *
  * `refused` and `unreachable` are the holder saying it could not do it — and it MUST say so
- * rather than drop the request, because a silently dropped request leaves the agent waiting
- * for something that will never arrive.
+ * rather than drop the query, because a silently dropped query leaves the agent waiting for
+ * something that will never arrive.
  */
-export type RequestState = 'requested' | 'fulfilled' | 'refused' | 'unreachable';
+export type QueryState = 'requested' | 'fulfilled' | 'refused' | 'unreachable';
 
 /**
- * `requests` — the reply's other half, and the holder's work list (§6).
+ * What a `match` found (§6.2).
  *
- * This is the piggyback: the holder polls, the reply says "send me the content at such a URI",
- * the holder fulfils it, and the next poll carries the result back. No second channel and no
- * callback address are needed, because the reply the holder already sends is the channel.
+ * A match is a **hint, not the bytes**: it says where something is, and an agent that wants
+ * them follows up with a `fetch` naming the `uri` it was given. `line` is the excerpt when the
+ * holder can give one, so an agent can often skip the fetch entirely.
  */
-export interface NudelblaseRequest {
-  /** REQUIRED. Unique within the nudelblase, so a re-issued request merges onto the first. */
+export interface QueryMatch {
+  /** REQUIRED. What matched, addressed as an asset `uri` (§5). */
+  uri: string;
+  /** SHOULD. What a person would call it. */
+  label?: string;
+  /** OPTIONAL. The media type, when the holder knows it. */
+  kind?: string;
+  /** OPTIONAL. The size, so the agent can decide before fetching. */
+  bytes?: number;
+  /** OPTIONAL. The matching line or a short excerpt. */
+  line?: string;
+}
+
+/**
+ * The holder's answer, when it is information rather than a file (§6.3).
+ *
+ * One member for both kinds, so a peer reads the answer in one place: the bytes of a `fetch`
+ * (base64, or `text` when they are text) and the matches of a `match`.
+ *
+ * §6.3 makes it **delivered once** — the holder keeps the query's `state` and drops the
+ * `content`, because re-sending the bytes on every poll would turn an inline answer back into
+ * the payload problem §5.3 exists to solve.
+ */
+export interface QueryContent {
+  /** SHOULD. The media type of `base64`. */
+  contentType?: string;
+  /** The bytes, base64-encoded (`kind: "fetch"`). */
+  base64?: string;
+  /** SHOULD. The decoded length, so the agent can check what it received. */
+  bytes?: number;
+  /** OPTIONAL. The answer as text, when the bytes are text and base64 would be noise. */
+  text?: string;
+  /** What a `match` found (`kind: "match"`, §6.2). */
+  matches?: QueryMatch[];
+}
+
+/**
+ * `query` — the reply's other half, and the holder's work list (§6).
+ *
+ * This is the piggyback: the holder polls, the reply says what the agent needs, the holder
+ * answers, and the next poll carries the result back. No second channel and no callback
+ * address are needed, because the reply the holder already sends is the channel.
+ */
+export interface NudelblaseQuery {
+  /** REQUIRED. Unique within the nudelblase, so a re-issued query merges onto the first. */
   id: string;
-  /** REQUIRED. What the holder is being asked to do. */
-  kind: RequestKind;
-  /** REQUIRED. Where the request is in its life. */
-  state: RequestState;
+  /** REQUIRED. What the holder is being asked for. */
+  kind: QueryKind;
+  /** REQUIRED. Where the query is in its life. */
+  state: QueryState;
   /** Prose a person can read — why the agent wants this. */
   why?: string;
   /** REQUIRED for `kind: 'fetch'`. What the holder retrieves and hands back. */
   uri?: string;
-  /** OPTIONAL. Why a request was refused or unreachable. */
+  /** REQUIRED for `kind: 'match'`. What to search for — a plain substring, never a regex (§6.2). */
+  pattern?: string;
+  /** OPTIONAL for `kind: 'fetch'`. How the bytes should arrive; defaults to `asset` (§6.1). */
+  deliver?: QueryDeliver;
+  /** OPTIONAL for `deliver: 'upload'`. Where the holder may POST the bytes (§6.1). */
+  uploadUri?: string;
+  /** The holder's answer, when it is information rather than a file (§6.3). */
+  content?: QueryContent;
+  /** OPTIONAL. Why a query was refused or unreachable. */
   detail?: string;
 }
 
@@ -357,10 +419,10 @@ export interface Nudelblase {
    */
   state?: NudelblaseState;
   /**
-   * What the agent needs the holder to do. Absent until an agent asks for something — the
-   * holder merges it from a reply and moves a request's `state` on as it fulfils it.
+   * What the agent needs from the holder. Absent until an agent asks for something — the
+   * holder merges it from a reply and moves a query's `state` on as it answers it.
    */
-  requests?: NudelblaseRequest[];
+  query?: NudelblaseQuery[];
 }
 
 /** The keys of `config` that belong to the protocol, in one place to check against. */
