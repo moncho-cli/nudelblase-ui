@@ -1,0 +1,14 @@
+capability: board-shell
+domain: view
+summary: The React shell: viewport measurement, transformed layer, culled and memoised Bubbles.
+code:
+  - app/src/App.tsx#App
+  - app/src/Board.tsx#Board
+  - app/src/board/BubbleView.tsx#BubbleView
+  - app/src/board/useElementSize.ts#useElementSize
+  - app/src/board/useElementSize.ts#Size
+  - app/src/board/store.ts#visibleBubbles
+  - app/src/board/camera.ts#layerTransform
+tests:
+  - tests/board-camera.test.mjs#mounts only the bubbles the viewport can see
+  - tests/board-camera.test.mjs#brings a far bubble into view once the camera pans to it

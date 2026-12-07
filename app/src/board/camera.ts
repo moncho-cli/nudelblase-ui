@@ -1,0 +1,110 @@
+/**
+ * Pure camera maths for the infinite board.
+ *
+ * Kept separate from the React hook so the tricky parts — zooming about the
+ * cursor rather than the centre, and fitting a whole board into the viewport —
+ * are provable without a browser.
+ */
+import { clamp, type Camera, type BoardConfig } from './model.ts';
+import type { Bounds, Point } from './geometry.ts';
+import { boardToScreen, screenToBoard } from './geometry.ts';
+
+export interface Viewport {
+  width: number;
+  height: number;
+}
+
+/**
+ * Zoom so the board point under `anchor` (a viewport px position) stays under
+ * it. Zooming about the viewport centre instead makes the board slide out from
+ * under the cursor, which feels broken as soon as you zoom more than a little.
+ */
+export function zoomAbout(
+  camera: Camera,
+  anchor: Point,
+  viewport: Viewport,
+  nextZoom: number,
+  config: Pick<BoardConfig, 'minZoom' | 'maxZoom'>,
+): Camera {
+  const zoom = clamp(nextZoom, config.minZoom, config.maxZoom);
+  if (zoom === camera.zoom) return camera;
+
+  const anchorOnBoard = screenToBoard(anchor, camera, viewport);
+  return {
+    zoom,
+    x: anchorOnBoard.x - (anchor.x - viewport.width / 2) / zoom,
+    y: anchorOnBoard.y - (anchor.y - viewport.height / 2) / zoom,
+  };
+}
+
+/** Multiply the zoom by `factor`, keeping the viewport centre fixed. */
+export function zoomBy(
+  camera: Camera,
+  factor: number,
+  viewport: Viewport,
+  config: Pick<BoardConfig, 'minZoom' | 'maxZoom'>,
+): Camera {
+  return zoomAbout(
+    camera,
+    { x: viewport.width / 2, y: viewport.height / 2 },
+    viewport,
+    camera.zoom * factor,
+    config,
+  );
+}
+
+/**
+ * A camera that frames `bounds` with a margin, never exceeding 1 so a single
+ * small Bubble does not fill the screen at absurd magnification.
+ */
+export function fitCamera(
+  bounds: Bounds | null,
+  viewport: Viewport,
+  config: Pick<BoardConfig, 'minZoom' | 'maxZoom'>,
+  padding = 120,
+): Camera {
+  if (!bounds || viewport.width === 0 || viewport.height === 0) {
+    return { x: 0, y: 0, zoom: 1 };
+  }
+
+  const width = Math.max(1, bounds.maxX - bounds.minX);
+  const height = Math.max(1, bounds.maxY - bounds.minY);
+  const zoom = clamp(
+    Math.min((viewport.width - padding * 2) / width, (viewport.height - padding * 2) / height),
+    config.minZoom,
+    Math.min(1, config.maxZoom),
+  );
+
+  return {
+    x: (bounds.minX + bounds.maxX) / 2,
+    y: (bounds.minY + bounds.maxY) / 2,
+    zoom,
+  };
+}
+
+/**
+ * The CSS transform placing a board coordinate at `camera` in the middle of the
+ * viewport. One transform on one layer is what makes panning thousands of
+ * Bubbles cheap: the browser moves a single composited element.
+ */
+export function layerTransform(camera: Camera, viewport: Viewport): string {
+  return [
+    `translate(${viewport.width / 2}px, ${viewport.height / 2}px)`,
+    `scale(${camera.zoom})`,
+    `translate(${-camera.x}px, ${-camera.y}px)`,
+  ].join(' ');
+}
+
+/** The dot-grid background offsets and spacing for the current camera. */
+export function gridStyle(
+  camera: Camera,
+  viewport: Viewport,
+  gridSize: number,
+): { backgroundSize: string; backgroundPosition: string } {
+  const size = gridSize * camera.zoom;
+  const centre = boardToScreen({ x: camera.x, y: camera.y }, camera, viewport);
+  return {
+    backgroundSize: `${size}px ${size}px`,
+    backgroundPosition: `${centre.x}px ${centre.y}px`,
+  };
+}

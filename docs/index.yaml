@@ -1,0 +1,25 @@
+# The registry of every spec in the docs realm.
+#
+# tests/docs-realm.test.js fails on a spec directory that is missing from this list, or
+# on an entry here that has no directory. Adding a capability means adding it here.
+
+specs:
+  - docs/board/bubble-document/spec.yaml
+  - docs/board/document-normalisation/spec.yaml
+  - docs/board/bubble-placement/spec.yaml
+  - docs/board/board-state-reducer/spec.yaml
+  - docs/board/camera/spec.yaml
+  - docs/board/agent-merge/spec.yaml
+  - docs/board/bubble-interaction/spec.yaml
+  - docs/board/asset-drop/spec.yaml
+  - docs/view/board-shell/spec.yaml
+  - docs/view/conversation-panel/spec.yaml
+  - docs/view/served-view/spec.yaml
+  - docs/api/board-persistence/spec.yaml
+  - docs/agent/wire-protocol/spec.yaml
+  - docs/agent/polling-schedule/spec.yaml
+  - docs/protocol/nudelblase-object/spec.yaml
+  - docs/protocol/protocol-versioning/spec.yaml
+  - docs/protocol/exchange-channel/spec.yaml
+  - docs/protocol/protocol-validation/spec.yaml
+  - docs/protocol/agent-skill/spec.yaml

@@ -1,0 +1,13 @@
+capability: document-normalisation
+domain: board
+summary: Any incoming board document is normalised into the canonical shape instead of throwing.
+code:
+  - app/src/board/factory.ts#normalizeBoard
+  - app/src/board/factory.ts#normalizeBubble
+  - app/src/board/factory.ts#normalizeAsset
+  - app/src/board/factory.ts#normalizeCamera
+  - app/src/board/factory.ts#emptyBoard
+  - app/src/board/model.ts#DEFAULT_BOARD_CONFIG
+tests:
+  - tests/board-model.test.mjs#normalises a partial document instead of throwing
+  - tests/board-model.test.mjs#normalises an empty or hostile document into a usable board

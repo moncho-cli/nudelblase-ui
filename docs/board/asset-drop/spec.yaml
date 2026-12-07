@@ -1,0 +1,15 @@
+capability: asset-drop
+domain: board
+summary: A dropped file is published to the board's content route so its asset URI is fetchable by any peer.
+code:
+  - app/src/board/uploadStore.ts#uploadAssetFile
+  - app/src/board/uploadStore.ts#isContentId
+  - app/src/board/AssetView.tsx#AssetView
+  - app/src/board/BubbleView.tsx#BubbleView
+  - api/content-store.js#putContent
+  - api/content-store.js#getContent
+  - api/content-store.js#isContentId
+tests:
+  - tests/content-store.test.mjs#stores bytes and serves them back with their media type
+  - tests/content-store.test.mjs#refuses an id that is not a safe filename
+  - tests/board-model.test.mjs#infers an asset kind from mime type before URI

@@ -1,0 +1,32 @@
+capability: exchange-channel
+domain: protocol
+summary: How a reply from an agent is merged: a patch, never an overwrite, and idempotent because the holder polls.
+code:
+  - nudelblase/exchange.ts#ReplyPatch
+  - nudelblase/exchange.ts#mergeReply
+  - nudelblase/exchange.ts#mergeMessages
+  - nudelblase/exchange.ts#mergeAssets
+  - nudelblase/exchange.ts#REPLY_RESERVED_CONFIG_KEYS
+  - nudelblase/exchange.ts#replyAsset
+  - nudelblase/exchange.ts#replyMessage
+  - nudelblase/exchange.ts#newId
+tests:
+  - tests/nudelblase-exchange.test.mjs#appends a message the holder has not seen
+  - tests/nudelblase-exchange.test.mjs#is idempotent: the same reply twice changes nothing
+  - tests/nudelblase-exchange.test.mjs#dedupes by what was said, not only by id
+  - tests/nudelblase-exchange.test.mjs#allows the same words twice under a different role
+  - tests/nudelblase-exchange.test.mjs#treats an unknown role as the user, never as the agent
+  - tests/nudelblase-exchange.test.mjs#appends an asset the holder does not have
+  - tests/nudelblase-exchange.test.mjs#updates an existing asset in place rather than appending a twin
+  - tests/nudelblase-exchange.test.mjs#keeps what a partial update left out instead of blanking it
+  - tests/nudelblase-exchange.test.mjs#keeps the holder order and appends new assets after them
+  - tests/nudelblase-exchange.test.mjs#returns the nudelblase unchanged for a null, empty or unreadable reply
+  - tests/nudelblase-exchange.test.mjs#preserves position and identity against an agent that sends its own
+  - tests/nudelblase-exchange.test.mjs#refuses to let a reply set a reserved config key
+  - tests/nudelblase-exchange.test.mjs#leaves the placement of an appended asset to the view
+  - tests/nudelblase-exchange.test.mjs#never lets a non-list assets field manufacture assets out of characters
+  - tests/nudelblase-exchange.test.mjs#never lets a non-list messages field manufacture messages
+  - tests/nudelblase-exchange.test.mjs#salvages the usable parts of a reply and ignores the unusable ones
+  - tests/nudelblase-exchange.test.mjs#keeps the holder untouched when a reply is a scalar or a list
+  - tests/nudelblase-exchange.test.mjs#survives a config that is not an object rather than spreading it
+  - tests/nudelblase-exchange.test.mjs#ignores a duplicate id in a reply instead of collapsing the holder list

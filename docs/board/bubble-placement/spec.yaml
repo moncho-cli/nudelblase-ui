@@ -1,0 +1,24 @@
+capability: bubble-placement
+domain: board
+summary: Polar placement of hanging assets, ring growth, bounds and board/screen conversion.
+code:
+  - app/src/board/geometry.ts#assetPosition
+  - app/src/board/geometry.ts#ringRadius
+  - app/src/board/geometry.ts#ringAngles
+  - app/src/board/geometry.ts#layoutAngle
+  - app/src/board/geometry.ts#layoutDistance
+  - app/src/board/geometry.ts#reflowAssets
+  - app/src/board/geometry.ts#bubbleBounds
+  - app/src/board/geometry.ts#boardBounds
+  - app/src/board/geometry.ts#screenToBoard
+  - app/src/board/geometry.ts#boardToScreen
+  - app/src/board/geometry.ts#Point
+  - app/src/board/geometry.ts#Bounds
+  - app/src/board/model.ts#MIN_ASSET_GAP
+tests:
+  - tests/board-model.test.mjs#places an asset on its polar anchor
+  - tests/board-model.test.mjs#grows the ring only once assets would crowd
+  - tests/board-model.test.mjs#spaces a reflowed ring evenly and starts at the top
+  - tests/board-model.test.mjs#round-trips a point between board and screen space
+  - tests/board-model.test.mjs#reports board bounds including hanging assets, and null when empty
+  - tests/board-model.test.mjs#anchors the panel beside the card, not across it

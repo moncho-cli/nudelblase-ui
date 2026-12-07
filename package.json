@@ -1,0 +1,26 @@
+{
+  "name": "nudelblase",
+  "private": true,
+  "version": "1.1.0",
+  "type": "module",
+  "description": "nudelblase: a protocol for handing a small unit of work to an agent and getting it back changed, plus the blackboard that renders them as bubbles. See PROTOCOL.md.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "serve": "node api/server.js",
+    "test": "node --test \"tests/**/*.test.*\""
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

@@ -1,0 +1,160 @@
+/**
+ * The board's UI model.
+ *
+ * Everything the protocol defines — `Asset`, `Conversation`, the config split,
+ * `Nudelblase` — comes from the `nudelblase/` realm and is re-exported here. That
+ * is deliberate: there is exactly one definition of an asset, one of a
+ * conversation, and one statement of which config keys the protocol owns. The
+ * board cannot drift from the protocol it implements, and a field renamed in the
+ * protocol cannot stay stale here.
+ *
+ * What belongs in this file is only what is *this board's*:
+ *
+ *   - how much of a nudelblase to draw (`LevelOfDetail` and the zoom thresholds);
+ *   - the document that holds many of them (`Board`, `Camera`, `BoardConfig`);
+ *   - the small amount of state that belongs to talking to an agent (`BubbleAgentState`);
+ *   - `Bubble`, the board's word for *how a nudelblase is drawn*, never a second
+ *     definition of what one is.
+ *
+ * The dependency runs one way: this file imports the protocol, never the reverse.
+ */
+import {
+  DEFAULT_PROTOCOL_CONFIG,
+  type Nudelblase,
+  type ProtocolConfig,
+  type ViewConfig,
+} from '../../../nudelblase/model.ts';
+
+export type {
+  Asset,
+  AssetKind,
+  AssetLayout,
+  AssetSource,
+  Conversation,
+  ConversationMessage,
+  MessageRole,
+  Nudelblase,
+  NudelblaseConfig,
+  ProtocolConfig,
+  ProtocolVersion,
+  ViewConfig,
+} from '../../../nudelblase/model.ts';
+
+export {
+  DEFAULT_PROTOCOL_CONFIG,
+  NUDELBLASE_NODE_TYPE,
+  PROTOCOL_CONFIG_KEYS,
+  VIEW_CONFIG_KEYS,
+  clamp,
+  inferAssetKind,
+} from '../../../nudelblase/model.ts';
+
+/** How much of a nudelblase to draw, chosen from the camera zoom. */
+export type LevelOfDetail = 'dots' | 'compact' | 'full';
+
+/** What the board knows about its last exchange with an agent. */
+export type AgentStatus = 'idle' | 'ok' | 'error';
+
+export interface BubbleAgentState {
+  lastPingAt: string | null;
+  lastStatus: AgentStatus;
+  lastError: string | null;
+  /** Set while a ping is in flight so a slow agent is not pinged twice. */
+  inFlight: boolean;
+}
+
+/**
+ * The board's config: the protocol's keys plus the view keys, all resolved.
+ *
+ * The protocol types the view keys as optional, because a view is free to invent
+ * its own; this board requires them, because it is the view that has to have a
+ * width and a tint to draw with. Borrowing the protocol's key *meanings* while
+ * requiring them is the point — the protocol decides what a key is, the board
+ * decides that it is always there.
+ */
+export type BubbleConfig = ProtocolConfig & ViewConfig;
+
+/**
+ * The board's word for a nudelblase it is drawing: the protocol object, plus the
+ * local state of the exchange with its agent. The agent state is not part of the
+ * protocol — it is this board's record of what happened when it called — so it is
+ * added here rather than defined in the realm.
+ */
+export type Bubble = Omit<Nudelblase, 'config'> & {
+  config: BubbleConfig;
+  agent: BubbleAgentState;
+};
+
+/**
+ * A fresh config. A function, not a shared constant, so two Bubbles can never be
+ * handed the same mutable object.
+ */
+export function defaultBubbleConfig(): BubbleConfig {
+  return {
+    ...DEFAULT_PROTOCOL_CONFIG,
+    radius: 210,
+    layout: 'ring',
+    collapsed: false,
+    locked: false,
+    opacity: 1,
+  };
+}
+
+export const EMPTY_AGENT_STATE: BubbleAgentState = {
+  lastPingAt: null,
+  lastStatus: 'idle',
+  lastError: null,
+  inFlight: false,
+};
+
+export interface Camera {
+  /** Board coordinate shown at the viewport origin. */
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface BoardConfig {
+  minZoom: number;
+  maxZoom: number;
+  showGrid: boolean;
+  gridSize: number;
+  background: string;
+}
+
+/** The board document: many nudelblases on one infinite plane. Not protocol. */
+export interface Board {
+  version: number;
+  camera: Camera;
+  config: BoardConfig;
+  objects: Bubble[];
+}
+
+/** The document version this build writes. */
+export const BOARD_VERSION = 1;
+
+/** The zoom range: far enough out to survey thousands of Bubbles. */
+export const ZOOM_MIN = 0.02;
+export const ZOOM_MAX = 20;
+
+/** Zoom below which assets collapse to dots, then to compact rows. */
+export const LOD_DOT_ZOOM = 0.15;
+export const LOD_COMPACT_ZOOM = 0.45;
+
+/** Minimum arc length between neighbouring assets before the ring grows. */
+export const MIN_ASSET_GAP = 140;
+
+export const DEFAULT_BOARD_CONFIG: BoardConfig = {
+  minZoom: ZOOM_MIN,
+  maxZoom: ZOOM_MAX,
+  showGrid: true,
+  gridSize: 48,
+  background: '#14151a',
+};
+
+/** The level of detail to draw at a given camera zoom. */
+export function lodFor(zoom: number): LevelOfDetail {
+  if (zoom < LOD_DOT_ZOOM) return 'dots';
+  if (zoom < LOD_COMPACT_ZOOM) return 'compact';
+  return 'full';
+}

@@ -1,0 +1,26 @@
+capability: nudelblase-object
+domain: protocol
+summary: The nudelblase shape, the protocol/view split of its config, and the URI rule for assets.
+code:
+  - nudelblase/model.ts#Nudelblase
+  - nudelblase/model.ts#NudelblaseConfig
+  - nudelblase/model.ts#ProtocolConfig
+  - nudelblase/model.ts#ViewConfig
+  - nudelblase/model.ts#PROTOCOL_CONFIG_KEYS
+  - nudelblase/model.ts#VIEW_CONFIG_KEYS
+  - nudelblase/model.ts#Asset
+  - nudelblase/model.ts#Conversation
+  - nudelblase/model.ts#ConversationMessage
+  - nudelblase/model.ts#AssetKind
+  - nudelblase/model.ts#AssetLayout
+  - nudelblase/model.ts#AssetSource
+  - nudelblase/model.ts#MessageRole
+  - nudelblase/model.ts#DEFAULT_PROTOCOL_CONFIG
+  - nudelblase/model.ts#inferAssetKind
+  - nudelblase/model.ts#clamp
+tests:
+  - tests/nudelblase-protocol.test.mjs#names every config key as either the protocol or a view, never both
+  - tests/nudelblase-protocol.test.mjs#keeps the keys that make an agent work on the protocol side
+  - tests/nudelblase-protocol.test.mjs#leaves how a board draws a nudelblase to the view
+  - tests/nudelblase-protocol.test.mjs#infers a kind from media type before the URI
+  - tests/nudelblase-protocol.test.mjs#ignores a query string and fragment when inferring

@@ -1,0 +1,24 @@
+capability: bubble-document
+domain: board
+summary: The JSON-canvas-like Bubble: a positioned node with conversation, assets and config.
+code:
+  - app/src/board/model.ts#Bubble
+  - app/src/board/model.ts#Asset
+  - app/src/board/model.ts#Conversation
+  - app/src/board/model.ts#ConversationMessage
+  - app/src/board/model.ts#BubbleConfig
+  - app/src/board/model.ts#BubbleAgentState
+  - app/src/board/model.ts#Board
+  - app/src/board/model.ts#AssetKind
+  - app/src/board/model.ts#AssetSource
+  - app/src/board/model.ts#MessageRole
+  - app/src/board/model.ts#AgentStatus
+  - app/src/board/model.ts#AssetLayout
+  - app/src/board/model.ts#BOARD_VERSION
+  - app/src/board/model.ts#inferAssetKind
+  - app/src/board/factory.ts#createBubble
+  - app/src/board/factory.ts#createAsset
+  - app/src/board/factory.ts#createMessage
+  - app/src/board/factory.ts#newId
+tests:
+  - tests/board-model.test.mjs#infers an asset kind from mime type before URI

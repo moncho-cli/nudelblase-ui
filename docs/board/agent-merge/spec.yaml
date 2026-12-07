@@ -1,0 +1,16 @@
+capability: agent-merge
+domain: board
+summary: The board's use of the protocol exchange — re-laying out after a merge, and its own agent bookkeeping.
+code:
+  - app/src/board/merge.ts#mergeAgentReply
+  - app/src/board/merge.ts#agentAsset
+  - app/src/board/merge.ts#agentMessage
+  - app/src/board/merge.ts#agentEndpoint
+  - app/src/board/merge.ts#pingAgent
+  - app/src/board/merge.ts#AgentBubblePatch
+  - app/src/board/geometry.ts#layoutAngle
+  - app/src/board/geometry.ts#layoutDistance
+tests:
+  - tests/board-model.test.mjs#lays an agent-appended asset onto the ring, not the origin
+  - tests/agent-roundtrip.test.mjs#leaves a Bubble untouched when the agent repeats itself
+  - tests/agent-roundtrip.test.mjs#stops a Bubble from growing its conversation without bound

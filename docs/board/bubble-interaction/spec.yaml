@@ -1,0 +1,16 @@
+capability: bubble-interaction
+domain: board
+summary: Pointer gestures on a Bubble, converted between screen and board space at the edge.
+code:
+  - app/src/board/BubbleView.tsx#BubbleView
+  - app/src/board/BubbleToolbar.tsx#BubbleToolbar
+  - app/src/board/geometry.ts#screenToBoard
+  - app/src/board/geometry.ts#boardToScreen
+  - app/src/board/store.ts#boardReducer
+  - app/src/board/store.ts#BoardState
+  - app/src/Board.tsx#Board
+tests:
+  - tests/board-camera.test.mjs#centres the camera point in the viewport and scales by zoom
+  - tests/board-model.test.mjs#adds a bubble, selects it, and moves it
+  - tests/board-model.test.mjs#refuses to move a locked bubble
+  - tests/board-model.test.mjs#anchors the panel beside the card, not across it

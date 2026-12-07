@@ -1,0 +1,26 @@
+capability: protocol-validation
+domain: protocol
+summary: The shipped JS validator and conformance suite: a whole nudelblase by strict rules, an agent reply by far weaker ones.
+code:
+  - nudelblase/validate.ts#validateNudelblase
+  - nudelblase/validate.ts#validateReply
+  - nudelblase/validate.ts#validateAsset
+  - nudelblase/validate.ts#validateMessage
+  - nudelblase/validate.ts#validateProtocolConfig
+  - nudelblase/validate.ts#validateAssets
+  - nudelblase/validate.ts#validateOneMessage
+  - nudelblase/validate.ts#ValidationIssue
+  - nudelblase/validate.ts#ValidationResult
+  - nudelblase/validate.ts#assertValid
+  - nudelblase/validate.ts#describeResult
+tests:
+  - tests/nudelblase-validate.test.mjs#accepts a conforming nudelblase with no issues at all
+  - tests/nudelblase-validate.test.mjs#names the field and the reason when something is missing
+  - tests/nudelblase-validate.test.mjs#refuses a foreign major, and accepts a higher minor of its own
+  - tests/nudelblase-validate.test.mjs#only enforces the protocol config keys, never the view ones
+  - tests/nudelblase-validate.test.mjs#accepts an empty reply, which is how an agent says it has nothing to add
+  - tests/nudelblase-validate.test.mjs#accepts the reference two-beat reply: a note, then a note with an asset
+  - tests/nudelblase-validate.test.mjs#accepts a partial asset that only names a URI, since a reply carries changes
+  - tests/nudelblase-validate.test.mjs#warns rather than fails when a reply tries to set what the holder owns
+  - tests/nudelblase-validate.test.mjs#flags a blob: URI, which no peer but the creating tab can fetch
+  - tests/nudelblase-validate.test.mjs#assertValid throws a message naming every defect, not just the first

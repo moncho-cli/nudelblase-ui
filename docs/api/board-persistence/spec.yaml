@@ -1,0 +1,17 @@
+capability: board-persistence
+domain: api
+summary: GET/PUT /api/board, the on-disk copy, and normalising everything that crosses it.
+code:
+  - api/server.js#createBlackboardServer
+  - api/board-store.js#readBoard
+  - api/board-store.js#writeBoard
+  - api/board-store.js#emptyBoardDocument
+  - app/src/board/factory.ts#normalizeBoard
+  - app/src/board/useBoard.ts#useBoard
+tests:
+  - tests/board-persistence.test.mjs#serves a cold start in the canonical shape, not a partial document
+  - tests/board-persistence.test.mjs#round-trips a board through PUT and GET byte for byte
+  - tests/board-persistence.test.mjs#persists to disk as readable JSON, and reloads it
+  - tests/board-persistence.test.mjs#normalises a partial document off disk instead of handing it over raw
+  - tests/board-persistence.test.mjs#starts clean when the board file is corrupt, rather than failing to serve
+  - tests/board-persistence.test.mjs#rejects an oversized payload instead of buffering it without bound

@@ -1,0 +1,35 @@
+capability: camera
+domain: board
+summary: Pan/zoom across a wide range, anchored zoom, framing, level of detail, culling.
+code:
+  - app/src/board/camera.ts#zoomAbout
+  - app/src/board/camera.ts#zoomBy
+  - app/src/board/camera.ts#fitCamera
+  - app/src/board/camera.ts#layerTransform
+  - app/src/board/camera.ts#gridStyle
+  - app/src/board/camera.ts#Viewport
+  - app/src/board/model.ts#Camera
+  - app/src/board/model.ts#LevelOfDetail
+  - app/src/board/model.ts#lodFor
+  - app/src/board/model.ts#ZOOM_MIN
+  - app/src/board/model.ts#ZOOM_MAX
+  - app/src/board/model.ts#LOD_DOT_ZOOM
+  - app/src/board/model.ts#LOD_COMPACT_ZOOM
+  - app/src/board/model.ts#clamp
+  - app/src/board/geometry.ts#isVisible
+  - app/src/board/geometry.ts#viewportBounds
+tests:
+  - tests/board-camera.test.mjs#keeps the point under the cursor fixed while zooming
+  - tests/board-camera.test.mjs#holds the cursor anchor across a wide zoom range
+  - tests/board-camera.test.mjs#clamps zoom to the configured range
+  - tests/board-camera.test.mjs#returns the same camera when the zoom is already at the clamp
+  - tests/board-camera.test.mjs#zooms about the viewport centre for a button press
+  - tests/board-camera.test.mjs#frames every bubble inside the viewport with margin
+  - tests/board-camera.test.mjs#never magnifies past 100% for a single small bubble
+  - tests/board-camera.test.mjs#falls back to a neutral camera for an empty board or zero viewport
+  - tests/board-camera.test.mjs#centres the camera point in the viewport and scales by zoom
+  - tests/board-camera.test.mjs#scales the grid with the camera so it does not shimmer
+  - tests/board-camera.test.mjs#mounts only the bubbles the viewport can see
+  - tests/board-camera.test.mjs#brings a far bubble into view once the camera pans to it
+  - tests/board-model.test.mjs#chooses level of detail from zoom
+  - tests/board-model.test.mjs#clamps and reports the zoom range

@@ -1,0 +1,64 @@
+{
+  "name": "nudelblase-agent",
+  "description": "Attach an agent to a nudelblase: receive a positioned canvas node, work on it, and answer with a partial patch. Use when a board sends you a nudelblase and expects changes back, or when you need to publish an asset the board can fetch.",
+  "license": "MIT",
+  "compatibility": "Any runtime with fetch. No build step, no dependency, no framework.",
+  "metadata": {
+    "version": "1.0.0",
+    "protocol": "nudelblase",
+    "protocolVersion": "1.1.0"
+  },
+  "protocol": {
+    "accepts": ">=1.1.0 <2.0.0",
+    "major": 1,
+    "nodeType": "group"
+  },
+  "exchange": {
+    "direction": "pull",
+    "trigger": "the holder POSTs the whole nudelblase to its config.agentUri every config.pollMs",
+    "request": {
+      "method": "POST",
+      "contentType": "application/json",
+      "body": "{ bubble: Nudelblase }"
+    },
+    "response": {
+      "contentType": "application/json",
+      "body": "ReplyPatch — a partial nudelblase carrying only what changed",
+      "noChange": "204, which means the same as an empty object"
+    },
+    "patch": "nudelblase/exchange.ts#ReplyPatch",
+    "merge": "nudelblase/exchange.ts#mergeReply"
+  },
+  "reserved": {
+    "note": "A reply may not change these; the holder keeps them even if the reply sets them.",
+    "fields": ["id", "version", "x", "y"],
+    "configKeys": "nudelblase/exchange.ts#REPLY_RESERVED_CONFIG_KEYS"
+  },
+  "idempotence": {
+    "required": true,
+    "why": "The holder polls, so you will be asked repeatedly. Answering twice with the same note must not grow the conversation or duplicate an asset.",
+    "help": ["nudelblase/exchange.ts#mergeMessages", "nudelblase/exchange.ts#mergeAssets"]
+  },
+  "validation": {
+    "required": true,
+    "whoseJob": "yours",
+    "why": "The holder merges leniently rather than refusing, so a malformed reply is silently dropped instead of reported. Checking before you answer is the only place a defect can be caught.",
+    "checkOne": "nudelblase/validate.ts#validateReply",
+    "checkWhole": "nudelblase/validate.ts#validateNudelblase",
+    "assert": "nudelblase/validate.ts#assertValid",
+    "explain": "nudelblase/validate.ts#describeResult"
+  },
+  "assets": {
+    "shape": "nudelblase/model.ts#Asset",
+    "rule": "An asset is its uri. Whoever creates an asset serves it — you must be able to answer a GET for every uri you name.",
+    "forbidden": "blob: — a browser-scoped URL no other peer can fetch.",
+    "helper": "nudelblase/exchange.ts#replyAsset"
+  },
+  "deterministic": {
+    "note": "The pieces below are the skill's machine-readable contract: import them rather than restating them, so a rule cannot drift between the prose and the code.",
+    "runtime": "nudelblase/exchange.ts",
+    "runtimeJs": "nudelblase/exchange.js",
+    "entrypoint": "nudelblase/skill/runner.ts",
+    "conformance": "tests/agent-skill.test.mjs"
+  }
+}

@@ -1,0 +1,18 @@
+capability: board-state-reducer
+domain: board
+summary: One pure reducer owns every change to the board document.
+code:
+  - app/src/board/store.ts#boardReducer
+  - app/src/board/store.ts#BoardState
+  - app/src/board/store.ts#BoardAction
+  - app/src/board/store.ts#visibleBubbles
+  - app/src/board/useBoard.ts#useBoard
+  - app/src/board/useBoard.ts#BoardController
+tests:
+  - tests/board-model.test.mjs#adds a bubble, selects it, and moves it
+  - tests/board-model.test.mjs#refuses to move a locked bubble
+  - tests/board-model.test.mjs#keeps assets on the ring as they are added and removed
+  - tests/board-model.test.mjs#appends a conversation message with the requested role
+  - tests/board-model.test.mjs#clamps camera zoom into the configured range
+  - tests/board-model.test.mjs#tracks agent lifecycle on the bubble it belongs to
+  - tests/board-model.test.mjs#leaves state untouched for an unknown action or bubble id

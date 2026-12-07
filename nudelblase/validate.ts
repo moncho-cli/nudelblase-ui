@@ -1,0 +1,461 @@
+/**
+ * The protocol's validation and conformance suite (JS).
+ *
+ * Shipping a definition without a way to check it would make "any agent can
+ * implement this" an aspiration rather than a fact. This module is the check: it
+ * is dependency-free, imports only the protocol realm, and runs in plain Node —
+ * so an agent author can validate what they receive and what they return without
+ * adopting a board, a framework or a build step.
+ *
+ * ## Why it reports issues rather than a boolean
+ *
+ * A bare `false` tells an implementer nothing, and the cost of that lands on the
+ * hardest case: a remote agent returning a subtly wrong reply. Every failure here
+ * carries a `path` (where in the document) and a `message` (what is wrong), so a
+ * caller can print something a human can act on, and a test can assert on the
+ * specific defect rather than on "it failed".
+ *
+ * ## Two things can be validated
+ *
+ *   - a **nudelblase** — the whole object, as the holder sends it;
+ *   - a **reply** — the patch an agent returns, which is a far weaker shape: every
+ *     field is optional, and a reply that changes nothing is perfectly valid.
+ *
+ * Validating the two against the same rules would be wrong. A nudelblase with no
+ * `config.agentUri` is fine — it simply has no agent — whereas a reply that tries
+ * to set `x`/`y` is not, because position belongs to the holder. So the rules are
+ * separated by intent, not shared by accident.
+ */
+import {
+  PROTOCOL_CONFIG_KEYS,
+  inferAssetKind,
+  type Asset,
+  type ConversationMessage,
+  type Nudelblase,
+  type ProtocolVersion,
+} from './model.ts';
+import { REPLY_RESERVED_CONFIG_KEYS, type ReplyPatch } from './exchange.ts';
+import { parseVersion, PROTOCOL_VERSION_STRING } from './protocol.ts';
+
+/** One concrete defect, located and explained. */
+export interface ValidationIssue {
+  /** Where the problem is, e.g. `assets[2].uri` or `config.pollMs`. */
+  path: string;
+  message: string;
+  /** A refusal means the document cannot be used; a warning means it is usable but suspect. */
+  severity: 'error' | 'warning';
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  issues: ValidationIssue[];
+}
+
+const ASSET_KINDS = new Set(['image', 'video', 'audio', 'iframe', 'text', 'file', 'unknown']);
+const ASSET_SOURCES = new Set(['user', 'agent']);
+const MESSAGE_ROLES = new Set(['user', 'agent', 'system']);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+/** A finite number. `NaN` and `Infinity` survive `typeof x === 'number'`, so check both. */
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/** An ISO-8601 timestamp that actually parses, rather than any old string. */
+const isTimestamp = (value: unknown): boolean =>
+  typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));
+
+/**
+ * Whether a URI is usable as given.
+ *
+ * Absolute URIs (`https:`, `http:`, `data:`, `blob:`) are taken at face value. A
+ * relative URI is legal too — the protocol resolves it against the serving peer —
+ * so anything that is a non-empty string without whitespace is accepted, and only
+ * an obviously unusable value is refused.
+ */
+function checkUri(uri: unknown, path: string, issues: ValidationIssue[]): void {
+  if (!isNonEmptyString(uri)) {
+    issues.push({ path, message: 'an asset needs a non-empty `uri`', severity: 'error' });
+    return;
+  }
+  if (/\s/.test(uri)) {
+    issues.push({ path, message: 'a URI must not contain whitespace', severity: 'error' });
+  }
+  if (uri.startsWith('blob:')) {
+    // Legal in a live browser, but it cannot leave the tab that made it, so a peer
+    // receiving it will always fail to fetch. Worth flagging loudly rather than
+    // letting an agent hand out an address nobody else can reach.
+    issues.push({
+      path,
+      message: 'a `blob:` URI is scoped to the tab that created it and cannot be fetched by a peer',
+      severity: 'warning',
+    });
+  }
+}
+
+/**
+ * Validate one asset.
+ *
+ * `id` is required only of a whole nudelblase. In a reply it is optional: an agent
+ * adding something new has no id to give, and the holder assigns one when the asset
+ * is merged. Demanding it there would refuse the protocol's own reference reply.
+ *
+ * `indexPath` locates the asset for the message.
+ */
+export function validateAsset(
+  asset: unknown,
+  indexPath: string,
+  { requireId = true }: { requireId?: boolean } = {},
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const path = indexPath;
+
+  if (!isPlainObject(asset)) {
+    return [{ path, message: 'an asset must be an object', severity: 'error' }];
+  }
+
+  if (requireId && !isNonEmptyString(asset.id)) {
+    issues.push({ path: `${path}.id`, message: 'an asset needs a non-empty `id`', severity: 'error' });
+  } else if (!requireId && asset.id !== undefined && !isNonEmptyString(asset.id)) {
+    issues.push({ path: `${path}.id`, message: '`id`, when given, must not be empty', severity: 'error' });
+  }
+
+  checkUri(asset.uri, `${path}.uri`, issues);
+
+  if (asset.kind !== undefined && !ASSET_KINDS.has(String(asset.kind))) {
+    issues.push({
+      path: `${path}.kind`,
+      message: `unknown kind "${asset.kind}"; expected one of ${[...ASSET_KINDS].join(', ')}`,
+      severity: 'error',
+    });
+  }
+
+  if (asset.source !== undefined && !ASSET_SOURCES.has(String(asset.source))) {
+    issues.push({
+      path: `${path}.source`,
+      message: `unknown source "${asset.source}"; expected "user" or "agent"`,
+      severity: 'error',
+    });
+  }
+
+  // A kind that disagrees with the URI is not fatal — a peer may know better than
+  // the extension — but it usually means a producer forgot to set `kind`, and a
+  // view that trusts it will render the wrong thing.
+  if (isNonEmptyString(asset.uri) && asset.kind !== undefined) {
+    const inferred = inferAssetKind(String(asset.uri), String(asset.mediaType ?? ''));
+    if (ASSET_KINDS.has(String(asset.kind)) && inferred !== 'unknown' && inferred !== asset.kind) {
+      issues.push({
+        path: `${path}.kind`,
+        message: `kind "${asset.kind}" disagrees with the URI, which looks like "${inferred}"`,
+        severity: 'warning',
+      });
+    }
+  }
+
+  for (const key of ['angle', 'distance']) {
+    if (asset[key] !== undefined && !isFiniteNumber(asset[key])) {
+      issues.push({ path: `${path}.${key}`, message: `\`${key}\` must be a finite number`, severity: 'error' });
+    }
+  }
+
+  for (const key of ['width', 'height']) {
+    if (asset[key] !== undefined && (!isFiniteNumber(asset[key]) || (asset[key] as number) < 0)) {
+      issues.push({ path: `${path}.${key}`, message: `\`${key}\` must be a number of 0 or more`, severity: 'error' });
+    }
+  }
+
+  if (asset.createdAt !== undefined && !isTimestamp(asset.createdAt)) {
+    issues.push({
+      path: `${path}.createdAt`,
+      message: '`createdAt` must be an ISO-8601 timestamp',
+      severity: 'error',
+    });
+  }
+
+  if (asset.bytes !== undefined && (!isFiniteNumber(asset.bytes) || asset.bytes < 0)) {
+    issues.push({ path: `${path}.bytes`, message: '`bytes` must be a number of 0 or more', severity: 'error' });
+  }
+
+  return issues;
+}
+
+/** Validate one conversation message. */
+export function validateMessage(message: unknown, indexPath: string): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const path = indexPath;
+
+  if (!isPlainObject(message)) {
+    return [{ path, message: 'a message must be an object', severity: 'error' }];
+  }
+
+  if (!isNonEmptyString(message.text)) {
+    // The merge drops a message with no text, so a producer sending one is
+    // silently doing nothing. Worth reporting rather than leaving them puzzled.
+    issues.push({ path: `${path}.text`, message: 'a message needs non-empty `text`', severity: 'error' });
+  }
+
+  if (message.role !== undefined && !MESSAGE_ROLES.has(String(message.role))) {
+    issues.push({
+      path: `${path}.role`,
+      message: `unknown role "${message.role}"; expected one of ${[...MESSAGE_ROLES].join(', ')}`,
+      severity: 'error',
+    });
+  }
+
+  if (message.id !== undefined && !isNonEmptyString(message.id)) {
+    issues.push({ path: `${path}.id`, message: '`id`, when given, must not be empty', severity: 'error' });
+  }
+
+  if (message.createdAt !== undefined && !isTimestamp(message.createdAt)) {
+    issues.push({
+      path: `${path}.createdAt`,
+      message: '`createdAt` must be an ISO-8601 timestamp',
+      severity: 'error',
+    });
+  }
+
+  return issues;
+}
+
+/** Validate the protocol keys of a config. View keys are never enforced. */
+export function validateProtocolConfig(config: unknown, path = 'config'): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+
+  if (config === undefined) return issues;
+  if (!isPlainObject(config)) {
+    return [{ path, message: '`config` must be an object', severity: 'error' }];
+  }
+
+  for (const key of PROTOCOL_CONFIG_KEYS) {
+    if (config[key] === undefined) continue;
+    if (key === 'agentUri') {
+      if (typeof config[key] !== 'string') {
+        issues.push({ path: `${path}.agentUri`, message: '`agentUri` must be a string', severity: 'error' });
+      }
+      continue;
+    }
+    if (key === 'autoPoll') {
+      if (typeof config[key] !== 'boolean') {
+        issues.push({ path: `${path}.autoPoll`, message: '`autoPoll` must be a boolean', severity: 'error' });
+      }
+      continue;
+    }
+    // pollMs
+    if (!isFiniteNumber(config[key]) || (config[key] as number) <= 0) {
+      issues.push({ path: `${path}.pollMs`, message: '`pollMs` must be a positive number', severity: 'error' });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Validate a whole nudelblase, as a holder sends it.
+ *
+ * `version` is checked for readability and major compatibility separately, because
+ * the two failures mean different things: an unreadable version is a malformed
+ * document, while a readable but foreign major is a well-formed document from a
+ * peer this implementation cannot work with.
+ */
+export function validateNudelblase(input: unknown, against?: ProtocolVersion): ValidationResult {
+  const issues: ValidationIssue[] = [];
+
+  if (!isPlainObject(input)) {
+    return { ok: false, issues: [{ path: '', message: 'a nudelblase must be an object', severity: 'error' }] };
+  }
+
+  const candidate = input as Partial<Nudelblase>;
+
+  if (!isNonEmptyString(candidate.id)) {
+    issues.push({ path: 'id', message: 'a nudelblase needs a non-empty `id`', severity: 'error' });
+  }
+
+  const parsed = parseVersion(String(candidate.version ?? ''));
+  if (!parsed) {
+    issues.push({
+      path: 'version',
+      message: `\`version\` must be a semver string, e.g. "${PROTOCOL_VERSION_STRING}"`,
+      severity: 'error',
+    });
+  } else {
+    const expected = against?.major;
+    if (expected !== undefined && parsed.major !== expected) {
+      issues.push({
+        path: 'version',
+        message: `major ${parsed.major} cannot be worked on by an implementation speaking major ${expected}`,
+        severity: 'error',
+      });
+    }
+  }
+
+  for (const key of ['x', 'y']) {
+    if (!isFiniteNumber(candidate[key])) {
+      issues.push({ path: key, message: `\`${key}\` must be a finite number`, severity: 'error' });
+    }
+  }
+
+  if (!isPlainObject(candidate.conversation)) {
+    issues.push({ path: 'conversation', message: '`conversation` must be an object', severity: 'error' });
+  } else if (!Array.isArray(candidate.conversation.messages)) {
+    issues.push({
+      path: 'conversation.messages',
+      message: '`conversation.messages` must be an array',
+      severity: 'error',
+    });
+  } else {
+    candidate.conversation.messages.forEach((message, index) => {
+      issues.push(...validateMessage(message, `conversation.messages[${index}]`));
+    });
+    const ids = candidate.conversation.messages.map((m) => m?.id).filter(Boolean);
+    if (new Set(ids).size !== ids.length) {
+      issues.push({
+        path: 'conversation.messages',
+        message: 'message ids must be unique; a duplicate makes a merge unpredictable',
+        severity: 'warning',
+      });
+    }
+  }
+
+  if (!Array.isArray(candidate.assets)) {
+    issues.push({ path: 'assets', message: '`assets` must be an array', severity: 'error' });
+  } else {
+    candidate.assets.forEach((asset, index) => {
+      issues.push(...validateAsset(asset, `assets[${index}]`));
+    });
+    const ids = candidate.assets.map((a) => a?.id).filter(Boolean);
+    if (new Set(ids).size !== ids.length) {
+      issues.push({
+        path: 'assets',
+        message: 'asset ids must be unique; a duplicate would be updated instead of added',
+        severity: 'warning',
+      });
+    }
+  }
+
+  issues.push(...validateProtocolConfig(candidate.config));
+
+  return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
+}
+
+/**
+ * Validate a reply from an agent.
+ *
+ * A reply is a patch, so almost everything is optional — including the whole
+ * object. What matters is that nothing it carries is malformed, and that it does
+ * not try to change what the holder owns.
+ */
+export function validateReply(input: unknown): ValidationResult {
+  const issues: ValidationIssue[] = [];
+
+  // A reply that changes nothing is the normal "I have nothing to add" answer, and
+  // an empty body parses to this, so it must not be treated as malformed.
+  if (input === undefined || input === null) return { ok: true, issues };
+  if (!isPlainObject(input)) {
+    return { ok: false, issues: [{ path: '', message: 'a reply must be an object', severity: 'error' }] };
+  }
+
+  const reply = input as ReplyPatch;
+
+  // Position and identity belong to the holder: the merge drops them, so a reply
+  // that sets them is not dangerous, but it does mean the author has misunderstood
+  // the protocol and is likely to be surprised later.
+  for (const key of ['x', 'y', 'id', 'version'] as const) {
+    if (reply[key] !== undefined) {
+      issues.push({
+        path: key,
+        message: `a reply cannot set \`${key}\`; it belongs to the holder and is ignored`,
+        severity: 'warning',
+      });
+    }
+  }
+
+  if (reply.conversation !== undefined) {
+    if (!isPlainObject(reply.conversation)) {
+      issues.push({ path: 'conversation', message: '`conversation` must be an object', severity: 'error' });
+    } else if (reply.conversation.messages !== undefined) {
+      if (!Array.isArray(reply.conversation.messages)) {
+        issues.push({
+          path: 'conversation.messages',
+          message: '`conversation.messages` must be an array',
+          severity: 'error',
+        });
+      } else {
+        reply.conversation.messages.forEach((message, index) => {
+          issues.push(...validateMessage(message, `conversation.messages[${index}]`));
+        });
+      }
+    }
+  }
+
+  if (reply.assets !== undefined) {
+    if (!Array.isArray(reply.assets)) {
+      issues.push({ path: 'assets', message: '`assets` must be an array', severity: 'error' });
+    } else {
+      reply.assets.forEach((asset, index) => {
+        issues.push(...validateAsset(asset, `assets[${index}]`, { requireId: false }));
+      });
+    }
+  }
+
+  if (reply.config !== undefined) {
+    issues.push(...validateProtocolConfig(reply.config));
+    if (isPlainObject(reply.config)) {
+      for (const key of REPLY_RESERVED_CONFIG_KEYS) {
+        if (reply.config[key] !== undefined) {
+          issues.push({
+            path: `config.${key}`,
+            message: `a reply cannot set \`${key}\`; the merge discards it`,
+            severity: 'warning',
+          });
+        }
+      }
+    }
+  }
+
+  return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
+}
+
+/** Assert a validated result, throwing a message that names every defect. */
+export function assertValid(result: ValidationResult, what = 'document'): void {
+  if (result.ok) return;
+  const detail = result.issues
+    .filter((issue) => issue.severity === 'error')
+    .map((issue) => `  ${issue.path || '<root>'}: ${issue.message}`)
+    .join('\n');
+  throw new Error(`${what} does not conform to the nudelblase protocol:\n${detail}`);
+}
+
+/** A one-line human summary of a result, for a CLI or a log. */
+export function describeResult(result: ValidationResult, what = 'document'): string {
+  if (result.ok && result.issues.length === 0) return `${what}: OK`;
+  const errors = result.issues.filter((issue) => issue.severity === 'error').length;
+  const warnings = result.issues.length - errors;
+  const head = `${what}: ${result.ok ? 'OK' : 'INVALID'}${errors ? ` — ${errors} error(s)` : ''}${
+    warnings ? `${errors ? ',' : ' —'} ${warnings} warning(s)` : ''
+  }`;
+  return [head, ...result.issues.map((issue) => `  [${issue.severity}] ${issue.path || '<root>'}: ${issue.message}`)].join(
+    '\n',
+  );
+}
+
+/** Convenience: validate an asset list on its own. */
+export function validateAssets(assets: unknown): ValidationResult {
+  if (!Array.isArray(assets)) {
+    return { ok: false, issues: [{ path: 'assets', message: '`assets` must be an array', severity: 'error' }] };
+  }
+  const issues = assets.flatMap((asset, index) => validateAsset(asset, `assets[${index}]`));
+  return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
+}
+
+/** Convenience: validate a single message. Exported so an agent can check its own. */
+export function validateOneMessage(message: unknown): ValidationResult {
+  const issues = validateMessage(message as ConversationMessage, 'message');
+  return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
+}
+
+/** Re-exported so a consumer needs one import for the whole protocol surface. */
+export type { Asset, Nudelblase, ReplyPatch };

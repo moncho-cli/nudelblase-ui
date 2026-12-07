@@ -1,0 +1,13 @@
+capability: conversation-panel
+domain: view
+summary: The slim conversation at the centre of a Bubble, and its composer.
+code:
+  - app/src/board/ConversationPanel.tsx#ConversationPanel
+  - app/src/board/model.ts#Conversation
+  - app/src/board/model.ts#ConversationMessage
+  - app/src/board/model.ts#MessageRole
+  - app/src/board/model.ts#BubbleConfig
+  - app/src/board/model.ts#lodFor
+  - app/src/board/factory.ts#createMessage
+tests:
+  - tests/board-model.test.mjs#appends a conversation message with the requested role

@@ -1,0 +1,11 @@
+capability: served-view
+domain: view
+summary: Serving the built shell, its assets and the single-page fallback, plus a usable answer when nothing is built.
+code:
+  - api/server.js#createBlackboardServer
+tests:
+  - tests/static-serving.test.mjs#serves the shell at the root as HTML
+  - tests/static-serving.test.mjs#serves every asset the shell references with the right content type
+  - tests/static-serving.test.mjs#falls back to the shell for an unknown path instead of 404ing a deep link
+  - tests/static-serving.test.mjs#never lets a traversal escape the served directory
+  - tests/static-serving.test.mjs#answers a missing build with a usable message rather than a crash

@@ -1,0 +1,27 @@
+capability: protocol-versioning
+domain: protocol
+summary: The version every nudelblase carries, the major-only compatibility rule, and the two channels.
+code:
+  - nudelblase/protocol.ts#PROTOCOL_VERSION
+  - nudelblase/protocol.ts#PROTOCOL_VERSION_STRING
+  - nudelblase/model.ts#ProtocolVersion
+  - nudelblase/protocol.ts#parseVersion
+  - nudelblase/protocol.ts#isCompatible
+  - nudelblase/protocol.ts#describeIncompatibility
+  - nudelblase/protocol.ts#acceptableVersion
+  - nudelblase/protocol.ts#CHANNELS
+  - nudelblase/protocol.ts#Channel
+  - nudelblase/protocol.ts#ChannelDescription
+  - nudelblase/protocol.ts#agentEndpoint
+  - nudelblase/protocol.ts#hasAgent
+tests:
+  - tests/nudelblase-protocol.test.mjs#decides compatibility on the major, so an additive bump still works
+  - tests/nudelblase-protocol.test.mjs#refuses an unreadable version rather than guessing at its shape
+  - tests/nudelblase-protocol.test.mjs#explains a refusal in terms a peer can act on
+  - tests/nudelblase-protocol.test.mjs#accepts a document that predates versioning, so it can be stamped on arrival
+  - tests/nudelblase-protocol.test.mjs#keeps the declared protocol version and the project version in step
+  - tests/nudelblase-protocol.test.mjs#declares both channels the protocol depends on
+  - tests/nudelblase-protocol.test.mjs#states what the exchange channel guarantees
+  - tests/nudelblase-protocol.test.mjs#states that assets are URIs served by whoever created them
+  - tests/nudelblase-protocol.test.mjs#reads an agent endpoint from the config
+  - tests/nudelblase-protocol.test.mjs#treats a missing or unusable endpoint as no agent, not as an error
