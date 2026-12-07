@@ -671,7 +671,7 @@ describe('geometry', () => {
 
     // An image is drawn rather than described, and fills its tile at whatever scale the
     // ring made room for.
-    assert.match(view, /asset\.kind === 'image'/, 'an image is drawn inline');
+    assert.match(view, /drawAs === 'image'/, 'an image is drawn inline');
     const css = await readStyles();
     assert.match(css, /\.asset__body img/, 'an image is sized by its tile, not a constant');
     // The body reads its size from `--tile`, which the geometry sets per asset, so one

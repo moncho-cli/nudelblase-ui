@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { LOOSE_TILE } from './geometry.ts';
-import type { Board, LooseAsset } from './model.ts';
+import { drawableKind, type Board, type LooseAsset } from './model.ts';
 
 /**
  * An asset that belongs to no Bubble, sitting on the board itself.
@@ -32,16 +32,19 @@ const SIZE_BY_KIND: Record<LooseAsset['kind'], number> = {
   iframe: 84,
   text: 64,
   file: 48,
+  // A capability is declared rather than drawn (§5.4); its tile is the plain one.
+  capability: 48,
   unknown: 48,
 };
 
 export function LooseAssetView({ asset, board, selected, handlers }: LooseAssetViewProps) {
   const [broken, setBroken] = useState(false);
-  const size = asset.width || SIZE_BY_KIND[asset.kind];
+  const drawAs = drawableKind(asset);
+  const size = asset.width || (SIZE_BY_KIND[drawAs] ?? SIZE_BY_KIND.unknown);
 
   return (
     <div
-      className={`loose loose--${asset.kind}${selected ? ' is-selected' : ''}`}
+        className={`loose loose--${drawAs}${selected ? ' is-selected' : ''}`}
       style={{
         // Positioned by its centre, like a Bubble, so the stored x/y is the point the
         // user dropped rather than a corner they never chose.
@@ -62,7 +65,7 @@ export function LooseAssetView({ asset, board, selected, handlers }: LooseAssetV
       }}
     >
       <div className="loose__body">
-        {asset.kind === 'image' && !broken ? (
+          {drawAs === 'image' && !broken ? (
           <img
             src={asset.uri}
             alt={asset.label}
@@ -73,7 +76,7 @@ export function LooseAssetView({ asset, board, selected, handlers }: LooseAssetV
           />
         ) : (
           <span className="loose__glyph" aria-hidden="true">
-            {asset.kind === 'file' || asset.kind === 'unknown' ? '•' : asset.kind.slice(0, 3)}
+              {drawAs === 'file' || drawAs === 'unknown' ? '•' : drawAs.slice(0, 3)}
           </span>
         )}
       </div>

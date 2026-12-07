@@ -32,7 +32,13 @@ code:
   - nudelblase/model.ts#MessageRole
   - nudelblase/model.ts#DEFAULT_PROTOCOL_CONFIG
   - nudelblase/model.ts#inferAssetKind
+  - app/src/board/model.ts#drawableKind
   - nudelblase/model.ts#clamp
+  - nudelblase/digest.ts#isDigestUri
+  - nudelblase/digest.ts#digestOfUri
+  - nudelblase/digest.ts#isSha256Hex
+  - nudelblase/digest.ts#declaredDigest
+  - nudelblase/digest.ts#verifySha256
 tests:
   - tests/board-model.test.mjs#lets a recorded media type decide the kind, whatever the URI looks like
   - tests/board-model.test.mjs#grows the ring and the circle for a scaled tile, never letting it escape the rim
@@ -47,3 +53,5 @@ tests:
   - tests/agent-roundtrip.test.mjs#still reads the flat spelling, and lets `view` win when both are present
   - tests/agent-roundtrip.test.mjs#keeps the geometry a partial update left out, through a reply
   - tests/agent-roundtrip.test.mjs#carries `sha256` when a producer supplies it
+  - tests/agent-roundtrip.test.mjs#draws an unrecognised kind by what its URI says, since the vocabulary is open
+  - tests/agent-roundtrip.test.mjs#resolves a relative agent URI against the serving origin, not the endpoint path

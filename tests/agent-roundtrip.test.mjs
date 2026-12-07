@@ -18,6 +18,8 @@ import { boardReducer } from '../app/src/board/store.ts';
 import { normalizeBoard, normalizeAsset } from '../app/src/board/factory.ts';
 import { resolveAssetUrl, assetNeedsCredential } from '../app/src/board/assetFetch.ts';
 import { activityLabel, activityLevel } from '../app/src/board/activity.ts';
+import { drawableKind } from '../app/src/board/model.ts';
+import { declaredDigest, digestOfUri, isDigestUri, isSha256Hex, verifySha256 } from '../nudelblase/digest.ts';
 import { DEFAULT_PROTOCOL_CONFIG } from '../app/src/board/model.ts';
 
 /** A stub agent whose behaviour each test sets. */
@@ -92,6 +94,64 @@ describe('what the agent is doing, for the composer indicator', () => {
   });
 });
 
+describe('a digest-addressed asset, which is a name and not a locator', () => {
+  const holder = 'http://board.example';
+  const bubbleWithAgent = (agentUri) => ({ config: { agentUri } });
+  const DIGEST = '9f2c' + '0'.repeat(60);
+
+  it('reads a digest from the uri, or from the sha256 member', () => {
+    // section 5.3 gives the digest two spellings: the `sha256:` uri is the address, and the
+    // `sha256` member is the integrity claim. An asset may carry either, and a reader that
+    // only recognised one would miss the other's bytes entirely.
+    assert.equal(isDigestUri(`sha256:${DIGEST}`), true);
+    assert.equal(digestOfUri(`sha256:${DIGEST}`), DIGEST);
+    assert.equal(declaredDigest({ uri: `sha256:${DIGEST}` }), DIGEST);
+    assert.equal(declaredDigest({ uri: '/api/content/a1', sha256: DIGEST }), DIGEST);
+    assert.equal(declaredDigest({ uri: '/api/content/a1' }), null, 'a plain uri makes no claim');
+  });
+
+  it('folds case rather than refusing a digest it can verify', () => {
+    // 5.3 requires lowercase of a producer. A reader that refused `SHA256:…` would be
+    // refusing bytes it can check perfectly well, which is a rule about publishing applied
+    // to reading.
+    assert.equal(isDigestUri(`SHA256:${DIGEST.toUpperCase()}`), true);
+    assert.equal(digestOfUri(`sha256:${DIGEST.toUpperCase()}`), DIGEST);
+  });
+
+  it('refuses a digest-shaped string that is not 64 hex characters', () => {
+    assert.equal(isDigestUri('sha256:abcd'), false, 'too short');
+    assert.equal(isDigestUri('sha256:' + 'z'.repeat(64)), false, 'not hex');
+    assert.equal(isSha256Hex('abc'), false);
+    assert.equal(digestOfUri('https://cdn.example/a1'), null, 'not a digest at all');
+  });
+
+  it('resolves a digest uri through the serving peer byte route, which the id names', () => {
+    // The digest says *which* bytes and never *where* (5.3), so the path comes from the byte
+    // route of the peer named by `source` (5.1) and the `id` names it. Hard-coding the digest
+    // as a path would invent an address the protocol does not define.
+    const agentAsset = { id: 'a1', source: 'agent', uri: `sha256:${DIGEST}` };
+    assert.equal(
+      resolveAssetUrl(agentAsset, bubbleWithAgent('https://agent.example/nudelblase'), holder),
+      'https://agent.example/asset/a1',
+    );
+
+    const heldAsset = { id: 'a2', source: 'holder', uri: `sha256:${DIGEST}` };
+    assert.equal(resolveAssetUrl(heldAsset, bubbleWithAgent('https://agent.example'), holder), `${holder}/api/content/a2`);
+  });
+
+  it('verifies bytes against the digest, and treats an unverifiable one as unverified', async () => {
+    // section 5.3: "a peer that cannot verify the digest MUST report the asset unreachable, never
+    // render it as present". `null` is "could not check" — not a third verdict, and not a pass.
+    const bytes = new TextEncoder().encode('hello').buffer;
+    const good = await crypto.subtle.digest('SHA-256', bytes);
+    const hex = [...new Uint8Array(good)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+    assert.equal(await verifySha256(bytes, hex), true, 'the right digest agrees');
+    assert.equal(await verifySha256(bytes, DIGEST), false, 'a wrong digest does not');
+    assert.equal(await verifySha256(bytes, 'nonsense'), null, 'an unusable digest is not a verdict');
+  });
+});
+
 describe('where an agent-hosted asset bytes are', () => {
   const holder = 'http://board.example';
   const bubbleWithAgent = (agentUri) => ({ config: { agentUri } });
@@ -105,12 +165,52 @@ describe('where an agent-hosted asset bytes are', () => {
     );
   });
 
+  it('resolves a relative agent URI against the serving origin, not the endpoint path', () => {
+    // The live bug: an agent at `http://host:32456/api/agent` handed over a bare filename, and
+    // resolving it against the *full* `agentUri` dropped `/agent` and asked for `/api/<file>` —
+    // a path no agent serves, while the poll itself was healthy. section 5 says the serving
+    // peer's **origin**, and 5.1 puts the agent's byte route under it.
+    const asset = { id: 'a1', uri: 'list.txt', source: 'agent' };
+    assert.equal(
+      resolveAssetUrl(asset, bubbleWithAgent('http://host:32456/api/agent'), holder),
+      'http://host:32456/list.txt',
+    );
+
+    // A rooted path the agent named is joined to that origin rather than dropped.
+    assert.equal(
+      resolveAssetUrl(
+        { id: 'a2', uri: '/asset/a2.svg', source: 'agent' },
+        bubbleWithAgent('https://agent.example/api/agent'),
+        holder,
+      ),
+      'https://agent.example/asset/a2.svg',
+    );
+  });
+
   it('resolves a relative holder URI against the board, and leaves an absolute one alone', () => {
     const held = { id: 'a2', uri: '/api/content/a2', source: 'holder' };
     assert.equal(resolveAssetUrl(held, bubbleWithAgent('https://agent.example'), holder), `${holder}/api/content/a2`);
 
     const absolute = { id: 'a3', uri: 'https://cdn.example/a3.png', source: 'agent' };
     assert.equal(resolveAssetUrl(absolute, bubbleWithAgent('https://agent.example'), holder), 'https://cdn.example/a3.png');
+  });
+
+  it('draws an unrecognised kind by what its URI says, since the vocabulary is open', () => {
+    // section 5 keeps `kind` free-form and a peer MUST NOT refuse an unrecognised one, so a
+    // live agent sent `document` for a `.txt` file and the tile came out a three-letter glyph
+    // on an asset that was perfectly readable text. The declared kind is kept; only the
+    // *drawing* falls back to the URI, and a kind this view knows is never second-guessed.
+    assert.equal(drawableKind({ kind: 'document', uri: 'christmas-shopping-list.txt' }), 'text');
+
+    // A declared kind wins, including the two that carry no rendering: overruling a stated
+    // `file` or `unknown` would discard a producer's own word about bytes nobody described.
+    assert.equal(drawableKind({ kind: 'image', uri: 'notes.txt' }), 'image');
+    assert.equal(drawableKind({ kind: 'file', uri: 'opaque' }), 'file');
+    assert.equal(drawableKind({ kind: 'unknown', uri: 'opaque' }), 'unknown');
+
+    // The one kind deliberately excluded: a capability is declared, not drawn (section 5.4),
+    // so re-reading it as its URI's media type would draw a tile the protocol says is not.
+    assert.equal(drawableKind({ kind: 'capability', uri: 'skill.md' }), 'capability');
   });
 
   it('spends the credential only on an agent asset that has a token', () => {

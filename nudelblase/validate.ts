@@ -37,6 +37,7 @@ import {
 } from './model.ts';
 import { REPLY_RESERVED_CONFIG_KEYS, type ReplyPatch } from './exchange.ts';
 import { parseVersion, PROTOCOL_VERSION_STRING } from './protocol.ts';
+import { digestOfUri, isDigestUri, isSha256Hex } from './digest.ts';
 
 /** One concrete defect, located and explained. */
 export interface ValidationIssue {
@@ -52,7 +53,10 @@ export interface ValidationResult {
   issues: ValidationIssue[];
 }
 
-const ASSET_KINDS = new Set(['image', 'video', 'audio', 'iframe', 'text', 'file', 'unknown']);
+// `capability` is §5.4's member, and it is named here for the *view* reason rather than to
+// close the list: §5 keeps the vocabulary open, so this set is what the checker has words
+// for, not what the protocol permits.
+const ASSET_KINDS = new Set(['image', 'video', 'audio', 'iframe', 'text', 'file', 'capability', 'unknown']);
 const ASSET_SOURCES = new Set(['holder', 'agent']);
 const MESSAGE_ROLES = new Set(['user', 'agent', 'system']);
 const AGENT_PHASES = new Set(['idle', 'working', 'error', 'unknown']);
@@ -130,6 +134,36 @@ export function validateAsset(
 
   checkUri(asset.uri, `${path}.uri`, issues);
 
+  // §5.3: a `sha256:` URI is the asset's address *and* its integrity claim, so a `sha256`
+  // member that disagrees with it names bytes other than the ones the document asked for.
+  // A peer that cannot verify a digest reports the asset unreachable, so a contradictory
+  // pair is not a document a reader may draw from.
+  const uriDigest = digestOfUri(asset.uri);
+  if (uriDigest && asset.sha256 !== undefined && (!isSha256Hex(asset.sha256) || String(asset.sha256).trim().toLowerCase() !== uriDigest)) {
+    issues.push({
+      path: `${path}.sha256`,
+      message: '`sha256` does not match the digest the `uri` names',
+      severity: 'error',
+    });
+  } else if (!uriDigest && asset.sha256 !== undefined && !isSha256Hex(asset.sha256)) {
+    issues.push({
+      path: `${path}.sha256`,
+      message: '`sha256` must be 64 lowercase hex characters',
+      severity: 'error',
+    });
+  }
+
+  if (isDigestUri(asset.uri) && !isNonEmptyString(asset.id)) {
+    // The digest says *which* bytes, never *where* (§5.3). A reader resolves it through the
+    // serving peer's byte route (§5.1), and the `id` is what names that path — so a digest
+    // asset with no id is one nobody can fetch.
+    issues.push({
+      path: `${path}.id`,
+      message: 'a `sha256:` uri is resolved through the peer\'s byte route, which needs an `id` to name it',
+      severity: 'warning',
+    });
+  }
+
   if (asset.kind !== undefined && !ASSET_KINDS.has(String(asset.kind))) {
     // `PROTOCOL.md` §5: a peer must **not** refuse an asset for an unrecognised `kind`, since
     // the vocabulary is open — the SHOULD is on the producer, not a gate on the reader. So an
@@ -142,8 +176,7 @@ export function validateAsset(
     });
   }
 
-  if (asset.source !== undefined && !ASSET_SOURCES.has(String(asset.source))) {
-    issues.push({
+  if (asset.source !== undefined && !ASSET_SOURCES.has(String(asset.source))) {    issues.push({
       path: `${path}.source`,
       message: `unknown source "${asset.source}"; expected "holder" or "agent"`,
       severity: 'error',

@@ -3,7 +3,14 @@ import { useEffect, useState } from 'react';
 import { TextWidget } from './TextWidget.tsx';
 import { useAssetBytes } from './assetFetch.ts';
 import { aspectBox, assetAspect, clampAspect, tileSizeFor } from './geometry.ts';
-import { normalizeAssetScale, type Asset, type AssetScale, type Bubble } from './model.ts';
+import {
+  drawableKind,
+  normalizeAssetScale,
+  type Asset,
+  type AssetKind,
+  type AssetScale,
+  type Bubble,
+} from './model.ts';
 
 /**
  * One asset, drawn as a tile inside its Bubble's card.
@@ -37,15 +44,54 @@ const SIZE_BY_KIND: Record<Asset['kind'], number> = {
   iframe: 128,
   text: 96,
   file: 64,
+  capability: 72,
   unknown: 64,
 };
 
+/**
+ * How large this kind is drawn, on the untrusted path.
+ *
+ * A lookup in a closed table would hand back `undefined` for §5.4's `capability` or for any
+ * future kind — and `undefined` reaching the arithmetic is `NaN` reaching CSS, which draws
+ * nothing at all. So an unlisted kind falls back to the size every unplaceable thing gets.
+ */
+function sizeForKind(kind: AssetKind): number {
+  return SIZE_BY_KIND[kind] ?? SIZE_BY_KIND.unknown;
+}
+
+/**
+ * Whether a kind is a **declaration** rather than bytes to show.
+ *
+ * §5.4 makes a `capability` an asset whose definition is loaded and invoked, not rendered. A
+ * view therefore draws a tile for it and does not fetch: the fetch is the privileged act the
+ * §5.2 credential gates, and spending it because a Bubble scrolled into view is exactly the
+ * "presence is not permission" rule (§5.4) being broken.
+ */
+function declaresRatherThanShows(kind: AssetKind): boolean {
+  return kind === 'capability';
+}
+
 export function AssetView({ asset, bubble, agentToken, selected, handlers }: AssetViewProps) {
   const [broken, setBroken] = useState(false);
-  const size = asset.width || SIZE_BY_KIND[asset.kind];
+
+  /**
+   * What to **draw** this as, which is not always the `kind` it declares.
+   *
+   * `PROTOCOL.md` §5 keeps the vocabulary open and a peer MUST NOT refuse an unrecognised
+   * kind, so a producer may send a word this view has never heard of — a live agent sent
+   * `document` for a `.txt` file, and the tile came out as a three-letter glyph on an asset
+   * that was perfectly readable text. The declared `kind` stays on the asset untouched, for
+   * identity and for the round trip back to the agent; only the drawing decides by the URI.
+   * The rule is `app/src/board/model.ts#drawableKind`.
+   */
+  const drawAs = drawableKind(asset);
+  const size = asset.width || sizeForKind(drawAs);
+  // A capability is declared, not drawn, so its bytes are not wanted until something
+  // *invokes* it — which is not a thing this board does yet (§5.4, and PROTOCOL.md §16).
+  const wantsBytes = !declaresRatherThanShows(drawAs);
   // Where the bytes are, and — for a credentialed agent asset — the fetched object URL of
   // them. A public asset is left to the browser to stream; see `assetFetch.ts#useAssetBytes`.
-  const bytes = useAssetBytes(asset, bubble, agentToken);
+  const bytes = useAssetBytes(asset, bubble, agentToken, wantsBytes);
   const url = bytes.url;
   const scale = normalizeAssetScale(asset.scale);
 
@@ -59,10 +105,10 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
    * media never says (a broken tile, a kind with no intrinsic size) the seed stands and the
    * card keeps a shape rather than collapsing.
    */
-  const [aspect, setAspect] = useState(() => assetAspect(asset));
+  const [aspect, setAspect] = useState(() => assetAspect({ ...asset, kind: drawAs }));
 
   // A different asset is a different shape; nothing about the last one should linger.
-  useEffect(() => setAspect(assetAspect(asset)), [asset.id, asset.width, asset.height]);
+  useEffect(() => setAspect(assetAspect({ ...asset, kind: drawAs })), [asset.id, drawAs, asset.width, asset.height]);
 
   const measure = (naturalWidth: number, naturalHeight: number) => {
     if (naturalWidth > 0 && naturalHeight > 0) setAspect(clampAspect(naturalWidth / naturalHeight));
@@ -90,14 +136,14 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
 
   return (
     <div
-      className={`asset asset--${asset.kind}${selected ? ' is-selected' : ''}`}
+      className={`asset asset--${drawAs}${selected ? ' is-selected' : ''}`}
       data-readable={roomToRead ? 'yes' : 'no'}
       style={{
         ['--asset-tint' as string]: bubble.color,
         // The shape as data, for anything that wants to read it, and the box itself below.
         ['--asset-aspect' as string]: String(aspect),
       }}
-        data-asset-id={asset.id}
+      data-asset-id={asset.id}
       data-source={asset.source}
       title={asset.note ?? asset.uri}
       onPointerDown={(event) => {
@@ -115,12 +161,12 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
         // that keeps the full square; everything else takes the shape of what it shows.
         style={roomToRead ? undefined : { width: cardBox.width, height: cardBox.height }}
       >
-        {asset.kind === 'text' ? (
+        {drawAs === 'text' ? (
           // A document is its contents, so it is shown rather than described. The
           // `width`/`height` hints are deliberately ignored here: they describe the
           // intrinsic size of a *picture*, and using them would letterbox a text box.
           <TextWidget url={url} active={roomToRead} />
-        ) : asset.kind === 'image' && !broken ? (
+        ) : drawAs === 'image' && !broken ? (
           <img
             src={url}
             alt={asset.label}
@@ -131,7 +177,7 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
             }}
             onError={() => setBroken(true)}
           />
-        ) : asset.kind === 'video' && !broken ? (
+        ) : drawAs === 'video' && !broken ? (
           <video
             src={url}
             width={size}
@@ -141,9 +187,9 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
             playsInline
             onError={() => setBroken(true)}
           />
-        ) : asset.kind === 'audio' && !broken ? (
+        ) : drawAs === 'audio' && !broken ? (
           <audio src={url} controls onError={() => setBroken(true)} />
-        ) : asset.kind === 'iframe' && roomToRead && !broken ? (
+        ) : drawAs === 'iframe' && roomToRead && !broken ? (
           // Only at a readable size, and never auto-fetched at 1x: an iframe is a whole
           // document with its own scripts, so the bytes are the user's to spend.
           <iframe
@@ -155,7 +201,7 @@ export function AssetView({ asset, bubble, agentToken, selected, handlers }: Ass
           />
         ) : (
           <span className="asset__glyph" aria-hidden="true">
-            {asset.kind === 'file' || asset.kind === 'unknown' ? '•' : asset.kind.slice(0, 3)}
+            {drawAs === 'file' || drawAs === 'unknown' ? '•' : drawAs.slice(0, 3)}
           </span>
         )}
       </div>

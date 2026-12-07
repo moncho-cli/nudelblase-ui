@@ -373,6 +373,9 @@ export const ASSET_ASPECT_BY_KIND: Record<AssetKind, number> = {
   // read as written rather than as a slide.
   text: 0.78,
   file: 1,
+  // A capability is not drawn, only declared (§5.4), so its shape is the plain tile: a
+  // definition has no picture to be the shape of.
+  capability: 1,
   unknown: 1,
 };
 

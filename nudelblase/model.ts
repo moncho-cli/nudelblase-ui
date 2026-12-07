@@ -63,7 +63,40 @@ export type CanvasColor = string;
 export const CANVAS_COLOR_PRESETS = ['1', '2', '3', '4', '5', '6'] as const;
 
 /** What an asset is, as far as any view cares. */
-export type AssetKind = 'image' | 'video' | 'audio' | 'iframe' | 'text' | 'file' | 'unknown';
+export type AssetKind =
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'iframe'
+  | 'text'
+  | 'file'
+  | 'capability'
+  | 'unknown';
+
+/**
+ * Whether a kind is one this view has a way to draw.
+ *
+ * `PROTOCOL.md` §5 keeps the vocabulary **open** — a peer MUST NOT refuse an asset for an
+ * unrecognised `kind` — so the union above names the kinds with a rendering and its last
+ * member covers the rest. §5.4's `capability` is the case that proved the point: it is a
+ * well-formed asset, and what a view does with it is *declare* it rather than draw it, so it
+ * is named here for the view to special-case and not because the list is closed.
+ */
+export function knownAssetKind(kind: unknown): kind is AssetKind {
+  return typeof kind === 'string' && ASSET_KIND_NAMES.has(kind);
+}
+
+/** The named kinds, for the check above and for anything that has to enumerate them. */
+export const ASSET_KIND_NAMES: ReadonlySet<string> = new Set([
+  'image',
+  'video',
+  'audio',
+  'iframe',
+  'text',
+  'file',
+  'capability',
+  'unknown',
+]);
 
 /**
  * Who put an asset there — the **holder** that owns the node, or an **agent** pushing a URI.

@@ -20,10 +20,13 @@
  */
 import {
   DEFAULT_PROTOCOL_CONFIG,
+  ASSET_KIND_NAMES,
   type Asset,
+  type AssetKind,
   type Nudelblase,
   type ProtocolConfig,
   type ViewConfig,
+  inferAssetKind,
 } from '../../../nudelblase/model.ts';
 
 export type {
@@ -60,6 +63,32 @@ export {
 
 /** How much of a nudelblase to draw, chosen from the camera zoom. */
 export type LevelOfDetail = 'dots' | 'compact' | 'full';
+
+/**
+ * The kind to **draw** an asset as, which is not always the `kind` it declares.
+ *
+ * `PROTOCOL.md` §5 keeps the vocabulary open and a peer MUST NOT refuse an unrecognised kind,
+ * so a producer may well send one no view has heard of — a live agent sent `document` for a
+ * `.txt` file. The declared kind is still the producer's word and is never thrown away; it
+ * simply cannot decide what to draw, and the URI can:
+ *
+ *   - a kind the view knows is drawn as itself;
+ *   - anything else falls back to `inferAssetKind` on the URI, so `list.txt` is shown as text
+ *     rather than as a three-letter glyph, and a `.png` advertised as `picture` still draws;
+ *   - an unknown kind on an extensionless URI stays `unknown`, which is honest.
+ *
+ * `capability` (§5.4) is deliberately *not* in that fallback: it is a declaration to be
+ * loaded and invoked, and re-reading it as its URI's media type would draw a tile the
+ * protocol says is not drawn.
+ */
+export function drawableKind(asset: Pick<Asset, 'kind' | 'uri'>): AssetKind {
+  // §5 keeps the vocabulary open, so `kind` can be a word outside the union — a live agent
+  // sent `document` for a `.txt` file. A value this view cannot place cannot decide what to
+  // draw, so the URI does; a kind it *does* know is respected as the producer's word, `file`
+  // and `unknown` included, since second-guessing those would overrule a stated media type.
+  if (ASSET_KIND_NAMES.has(String(asset.kind))) return asset.kind;
+  return inferAssetKind(String(asset.uri ?? ''));
+}
 
 /** What the board knows about its last exchange with an agent. */
 export type AgentStatus = 'idle' | 'ok' | 'error';
