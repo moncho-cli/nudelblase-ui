@@ -30,6 +30,7 @@ export type {
   Asset,
   AssetKind,
   AssetLayout,
+  AssetScale,
   AssetSource,
   Conversation,
   ConversationMessage,
@@ -42,12 +43,14 @@ export type {
 } from '../../../nudelblase/model.ts';
 
 export {
+  ASSET_SCALES,
   DEFAULT_PROTOCOL_CONFIG,
   NUDELBLASE_NODE_TYPE,
   PROTOCOL_CONFIG_KEYS,
   VIEW_CONFIG_KEYS,
   clamp,
   inferAssetKind,
+  normalizeAssetScale,
 } from '../../../nudelblase/model.ts';
 
 /** How much of a nudelblase to draw, chosen from the camera zoom. */

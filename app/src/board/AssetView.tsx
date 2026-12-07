@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import type { Asset, Bubble } from './model.ts';
+import { TextWidget } from './TextWidget.tsx';
+import { normalizeAssetScale, type Asset, type AssetScale, type Bubble } from './model.ts';
 
 /**
  * One asset, drawn as a tile inside its Bubble's card.
@@ -14,6 +15,8 @@ export interface AssetHandlers {
   select: (bubbleId: string, assetId: string) => void;
   remove: (bubbleId: string, assetId: string) => void;
   dragStart: (bubbleId: string, assetId: string, event: React.PointerEvent) => void;
+  /** Resize this asset's tile. The panel drives it; the tile only draws the result. */
+  scale: (bubbleId: string, assetId: string, scale: AssetScale) => void;
 }
 
 interface AssetViewProps {
@@ -39,6 +42,12 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
   const [broken, setBroken] = useState(false);
   const size = asset.width || SIZE_BY_KIND[asset.kind];
   const url = resolvedUrl ?? asset.uri;
+  const scale = normalizeAssetScale(asset.scale);
+
+  // A tile is only worth fetching a document into once it is big enough to read one in.
+  // A 1x tile is an icon whatever it holds, so the bytes stay unfetched until a scale
+  // makes them worth it — see `app/src/board/TextWidget.tsx`.
+  const roomToRead = scale >= 2;
 
   // A URL that changes (blob resolved, or the agent replaced it) deserves a
   // fresh chance to load rather than staying stuck in the broken state.
@@ -47,6 +56,7 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
   return (
     <div
       className={`asset asset--${asset.kind}${selected ? ' is-selected' : ''}`}
+      data-readable={roomToRead ? 'yes' : 'no'}
       style={{ ['--asset-tint' as string]: bubble.color }}
       data-asset-id={asset.id}
       data-source={asset.source}
@@ -61,12 +71,15 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
       }}
     >
       <div className="asset__body">
-        {asset.kind === 'image' && !broken ? (
+        {asset.kind === 'text' ? (
+          // A document is its contents, so it is shown rather than described. The
+          // `width`/`height` hints are deliberately ignored here: they describe the
+          // intrinsic size of a *picture*, and using them would letterbox a text box.
+          <TextWidget url={url} active={roomToRead} />
+        ) : asset.kind === 'image' && !broken ? (
           <img
             src={url}
             alt={asset.label}
-            width={size}
-            height={size}
             draggable={false}
             onError={() => setBroken(true)}
           />
@@ -74,7 +87,6 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
           <video
             src={url}
             width={size}
-            height={size}
             muted
             loop
             autoPlay
@@ -83,6 +95,16 @@ export function AssetView({ asset, bubble, resolvedUrl, selected, handlers }: As
           />
         ) : asset.kind === 'audio' && !broken ? (
           <audio src={url} controls onError={() => setBroken(true)} />
+        ) : asset.kind === 'iframe' && roomToRead && !broken ? (
+          // Only at a readable size, and never auto-fetched at 1x: an iframe is a whole
+          // document with its own scripts, so the bytes are the user's to spend.
+          <iframe
+            src={url}
+            title={asset.label}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            onError={() => setBroken(true)}
+          />
         ) : (
           <span className="asset__glyph" aria-hidden="true">
             {asset.kind === 'file' || asset.kind === 'unknown' ? '•' : asset.kind.slice(0, 3)}

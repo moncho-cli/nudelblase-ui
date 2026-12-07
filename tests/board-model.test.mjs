@@ -38,8 +38,8 @@ import {
   CARD_PAD,
   LOOSE_TILE,
   MIN_RADIUS,
-  assetPanelAnchor,
   RING_TILE,
+  assetPanelAnchor,
   assetSlot,
   bubbleAt,
   bubbleDiameter,
@@ -49,6 +49,9 @@ import {
   cardWidthFor,
   freeArc,
   overlaps,
+  radiusForTile,
+  tileSizeFor,
+  widestTile,
   ringAngle,
   ringRadius,
   boardToScreen,
@@ -171,6 +174,159 @@ describe('geometry', () => {
     // fills its quadrant rather than a fifth of the circle.
     assert.ok(cardWidth > radius * 0.5, 'the card is over half the radius wide');
     assert.ok(cardHeight > radius * 0.5, 'and over half the radius tall');
+  });
+
+  it('grows the ring and the circle for a scaled tile, never letting it escape the rim', () => {
+    // A 4x widget is four times the tile, so the ring has to make four times the room and
+    // the circle has to be big enough that its *corner* still clears the dashed edge. The
+    // second half is the failure that shows: a widget poking out of the circle that is
+    // supposed to contain it.
+    const width = 320;
+    for (const scale of [1, 2, 4]) {
+      const tile = tileSizeFor(scale);
+      for (let n = 1; n <= 12; n++) {
+        const radius = bubbleRadius(n, width, tile);
+        const arc = freeArc(radius, cardWidthFor(width, radius), cardHeightFor(radius), tile);
+
+        for (let i = 0; i < n; i++) {
+          const slot = assetSlot(i, n, arc, radius);
+          const corner = Math.hypot(slot.x, slot.y) + (tile / 2) * Math.SQRT2;
+          assert.ok(
+            corner <= radius,
+            `${scale}x, ${i} of ${n}: the tile corner reaches ${corner.toFixed(0)} of ${radius}`,
+          );
+        }
+      }
+    }
+
+    // The three sizes are genuinely different, and a bigger one needs a bigger circle —
+    // otherwise the "grows for what it holds" rule has quietly stopped applying to scale.
+    assert.equal(tileSizeFor(1), RING_TILE);
+    assert.equal(tileSizeFor(4), RING_TILE * 4);
+    assert.ok(bubbleRadius(4, width, tileSizeFor(4)) > bubbleRadius(4, width, tileSizeFor(1)));
+
+    // `widestTile` is the conservative answer: one big asset widens the ring for all of
+    // them, which is what keeps the layout from overlapping.
+    assert.equal(widestTile([1, 4, 1]), RING_TILE * 4);
+    assert.equal(widestTile([]), RING_TILE, 'a ring of nothing is a ring of unit tiles');
+    // An absent or nonsense scale is 1, so a document that never heard of `scale` lays out
+    // exactly as it did before the field existed.
+    assert.equal(widestTile([undefined, 0, 7]), RING_TILE);
+  });
+
+  it('lets a recorded media type decide the kind, whatever the URI looks like', () => {
+    // The bug this pins, and it was live in the board's own data: a dropped file is stored
+    // behind an opaque `/api/content/<id>` URI with no extension at all, so an asset whose
+    // bytes the producer described as `text/markdown` was classified from the *filename*
+    // that said nothing — and became a generic `file`. A view that could have shown the
+    // document instead showed an icon.
+    //
+    // The media type is what the producer said the bytes are; an extension is a guess
+    // about bytes nobody described. So the media type is consulted first.
+    assert.equal(inferAssetKind('/api/content/ast_2afefa80', 'text/plain'), 'text');
+    assert.equal(inferAssetKind('/api/content/ast_a9d7dbc1', 'text/plain'), 'text');
+    assert.equal(inferAssetKind('/api/content/ast_x', 'text/markdown'), 'text');
+    assert.equal(inferAssetKind('/api/content/ast_x', 'application/json'), 'text');
+    assert.equal(inferAssetKind('/api/content/ast_x', 'application/x-yaml'), 'text');
+
+    // A browser sends the charset with the type, and `text/html` must still be a *frame*
+    // rather than text on show — the parameter handling is what makes both of those true
+    // at once.
+    assert.equal(inferAssetKind('/api/content/ast_x', 'text/plain; charset=utf-8'), 'text');
+    assert.equal(inferAssetKind('/api/content/ast_x', 'text/html; charset=utf-8'), 'iframe');
+
+    // The audio-visual kinds keep working, and a type we know is not viewable stays a
+    // `file` rather than falling through to a filename that might claim otherwise.
+    assert.equal(inferAssetKind('/api/content/ast_x', 'image/png'), 'image');
+    assert.equal(inferAssetKind('/api/content/ast_x', 'video/mp4'), 'video');
+    assert.equal(inferAssetKind('/api/content/ast_x', 'audio/mpeg'), 'audio');
+    assert.equal(inferAssetKind('/pictures/cat.png', 'application/pdf'), 'file');
+
+    // With no media type the extension is all there is, so it still decides — including
+    // `.markdown`, which the old list missed.
+    assert.equal(inferAssetKind('/notes/readme.md'), 'text');
+    assert.equal(inferAssetKind('/notes/readme.markdown'), 'text');
+    assert.equal(inferAssetKind('/pictures/cat.png'), 'image');
+    assert.equal(inferAssetKind('/api/content/ast_x'), 'file');
+  });
+
+  it('makes room for a scaled tile, on the ring and inside the rim', () => {
+    // The whole point of discrete scales: the layout can *solve* for three known sizes where
+    // a free size would be a packing problem. The two ways it can fail are an icon drawn
+    // over the card and a tile poking out of the dashed rim, so both are checked per
+    // scenario — at 1x, 2x and 4x, and mixed within one Bubble.
+    const width = 320;
+    const scenarios = [
+      [1],
+      [4],
+      [1, 1],
+      [4, 1],
+      [4, 1, 1, 1],
+      [4, 2, 1, 1, 2, 1],
+      [1, 1, 2, 2, 4, 1, 2, 1],
+    ];
+
+    for (const scales of scenarios) {
+      const count = scales.length;
+      const maxTile = widestTile(scales);
+      const radius = bubbleRadius(count, width, maxTile);
+      const cardWidth = cardWidthFor(width, radius);
+      const cardHeight = cardHeightFor(radius);
+      const card = cardFootprint(cardWidth, cardHeight);
+      const arc = freeArc(radius, cardWidth, cardHeight, maxTile);
+
+      for (let i = 0; i < count; i += 1) {
+        const slot = assetSlot(i, count, arc, radius);
+        const tile = tileSizeFor(scales[i]);
+        const where = `${count} assets at [${scales.join(',')}]x, tile ${i}`;
+
+        assert.ok(!overlaps(slot, card, tile / 2), `${where}: drawn over the card`);
+
+        const reach = Math.hypot(slot.x, slot.y) + (tile / 2) * Math.SQRT2;
+        assert.ok(reach < radius, `${where}: reaches ${reach.toFixed(0)} of ${radius}`);
+      }
+    }
+
+    // A bigger tile must widen the circle, or the room came from somewhere it did not.
+    assert.ok(
+      bubbleRadius(4, width, tileSizeFor(4)) > bubbleRadius(4, width, tileSizeFor(1)),
+      'a 4x tile needs a wider ring than a 1x one',
+    );
+    // And a single 4x tile needs room even with nothing to space it from.
+    assert.ok(
+      bubbleRadius(1, width, tileSizeFor(4)) >= radiusForTile(tileSizeFor(4)),
+      'one big tile still fits inside the rim',
+    );
+  });
+
+  it('stores a scale only when it is not the default', () => {
+    // `1` is written as *absent*, so an asset that was never resized carries no key saying
+    // so — and a document written before scales existed is indistinguishable from one at
+    // the default, which is what keeps this from being a migration.
+    const empty = { board: normalizeBoard(undefined), selectedId: null, lod: 'full' };
+    const start = boardReducer(empty, { type: 'addBubble', input: { x: 0, y: 0 }, id: 'b1' });
+    let state = boardReducer(start, {
+      type: 'addAsset',
+      id: 'b1',
+      input: { uri: '/api/content/one', label: 'one.png' },
+    });
+    const id = state.board.objects[0].assets[0].id;
+    assert.equal('scale' in state.board.objects[0].assets[0], false, 'no scale until asked');
+
+    state = boardReducer(state, { type: 'scaleAsset', id: 'b1', assetId: id, scale: 4 });
+    assert.equal(state.board.objects[0].assets[0].scale, 4);
+
+    // Scaling back to 1 removes the key again rather than writing `scale: 1`.
+    state = boardReducer(state, { type: 'scaleAsset', id: 'b1', assetId: id, scale: 1 });
+    assert.equal('scale' in state.board.objects[0].assets[0], false, 'and the key goes again');
+
+    // An unknown scale normalises to 1 rather than being stored as a size nothing can draw.
+    state = boardReducer(state, { type: 'scaleAsset', id: 'b1', assetId: id, scale: 7 });
+    assert.equal('scale' in state.board.objects[0].assets[0], false, '7 is not a scale this view has');
+
+    // Setting the size it already is changes nothing, so the board does not re-render.
+    const before = boardReducer(state, { type: 'scaleAsset', id: 'b1', assetId: id, scale: 2 });
+    assert.equal(boardReducer(before, { type: 'scaleAsset', id: 'b1', assetId: id, scale: 2 }), before);
   });
 
   it('anchors the asset panel to its own asset, pulled back inside the rim', () => {
@@ -486,6 +642,33 @@ describe('geometry', () => {
     assert.match(remove, /top:\s*\d/, 'the remove button sits inside the tile, not over its corner');
     assert.doesNotMatch(remove, /top:\s*-\d/, 'and never overhangs the tile above it');
   });
+
+  it('shows a text asset as its contents instead of an icon, once it is big enough to read', async () => {
+    // A document is the one kind whose *name* is not its content, so its bytes are
+    // fetched and rendered in place. Two things are asserted: that the widget is what a
+    // text asset renders, and that it is only rendered — and so only fetched — once the
+    // tile is big enough to read it, since a ring mounts assets at every zoom level.
+    const view = await readFile('app/src/board/AssetView.tsx', 'utf8');
+    assert.match(view, /<TextWidget url=\{url\} active=\{roomToRead\}/, 'a text asset renders the widget');
+    assert.match(view, /roomToRead = scale >= 2/, 'fetched only once the tile is readable');
+
+    // The widget is the thing that must not fetch at 1x, and it must not build HTML: a
+    // parse tree walked into elements is what makes untrusted input safe by construction.
+    const widget = await readFile('app/src/board/TextWidget.tsx', 'utf8');
+    assert.match(widget, /if \(!active \|\| !url\) return;/, 'no fetch until it is worth fetching');
+    assert.doesNotMatch(widget, /dangerouslySetInnerHTML/, 'never injects markup');
+    assert.match(widget, /parseMarkdown\(/, 'renders a parsed tree');
+
+    // An image is drawn rather than described, and fills its tile at whatever scale the
+    // ring made room for.
+    assert.match(view, /asset\.kind === 'image'/, 'an image is drawn inline');
+    const css = await readStyles();
+    assert.match(css, /\.asset__body img/, 'an image is sized by its tile, not a constant');
+    // The body reads its size from `--tile`, which the geometry sets per asset, so one
+    // rule covers 1x, 2x and 4x without this file knowing which scales exist.
+    const body = css.match(/\n\.asset__body \{([^}]*)\}/)?.[1] ?? '';
+    assert.match(body, /var\(--tile/, 'the tile sizes itself from the slot');
+  });
 });
 
 describe('board chrome', () => {
@@ -517,7 +700,12 @@ describe('board chrome', () => {
     // rather than laying them out in a flow of its own, so the ring drawn and the ring
     // reasoned about cannot drift apart.
     assert.match(view, /assetSlot\(index, count, arc, radius\)/, 'each icon is placed from its angle');
-    assert.match(view, /bubbleRadius\(count, bubble\.width\)/, 'the circle is sized from the ring and the card');
+    assert.match(
+      view,
+      /bubbleRadius\(count, bubble\.width, maxTile\)/,
+      'the circle is sized from the ring, the card, and the widest tile',
+    );
+    assert.match(view, /widestTile\(bubble\.assets\.map\(tileScale\)\)/, 'it solves for the biggest tile');
     assert.match(view, /bubble__slot/, 'each icon sits in its own placed slot');
     // The card is pinned by its *bottom-right* corner to the circle's centre, which is the
     // anchor the whole layout rests on.

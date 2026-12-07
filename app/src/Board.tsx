@@ -11,7 +11,7 @@ import { useBoard } from './board/useBoard.ts';
 import { useElementSize } from './board/useElementSize.ts';
 import { uploadAssetFile } from './board/uploadStore.ts';
 import { visibleBubbles, visibleLooseAssets } from './board/store.ts';
-import type { Asset, Bubble } from './board/model.ts';
+import type { Asset, AssetScale, Bubble } from './board/model.ts';
 
 /**
  * Save an asset's bytes to the user's machine.
@@ -259,10 +259,13 @@ export function Board() {
       nodeFields: (id, patch) => dispatch({ type: 'nodeFields', id, patch }),
       remove: (id) => dispatch({ type: 'removeBubble', id }),
       send: (id, text) => dispatch({ type: 'message', id, role: 'user', text }),
+      // Overridden by `assetHandlers` below, which needs the current selection and so
+      // cannot live in this memo. These stand-ins only have to satisfy the type.
       asset: {
         select: () => {},
         remove: () => {},
         dragStart: () => {},
+        scale: () => {},
       },
     };
   }, [boardPoint, dispatch]);
@@ -271,11 +274,14 @@ export function Board() {
     // separately rather than folded into the memo above.
     const assetHandlers = useMemo(
       () => ({
-        select: (_bubbleId: string, assetId: string) => setSelectedAssetId(assetId),
-        remove: (bubbleId: string, assetId: string) => {
-          dispatch({ type: 'removeAsset', id: bubbleId, assetId });
-          setSelectedAssetId(null);
-        },
+      select: (_bubbleId: string, assetId: string) => setSelectedAssetId(assetId),
+      remove: (bubbleId: string, assetId: string) => {
+        dispatch({ type: 'removeAsset', id: bubbleId, assetId });
+        setSelectedAssetId(null);
+      },
+      scale: (bubbleId: string, assetId: string, scale: AssetScale) => {
+        dispatch({ type: 'scaleAsset', id: bubbleId, assetId, scale });
+      },
       dragStart: (bubbleId: string, assetId: string) => {
         dragRef.current = { kind: 'asset', id: bubbleId, assetId };
       },
@@ -319,6 +325,7 @@ export function Board() {
           asset={asset}
           bubble={bubble}
           anchor={anchor}
+          onScale={(scale) => assetHandlers.scale(bubble.id, asset.id, scale)}
           onRemove={() => assetHandlers.remove(bubble.id, asset.id)}
           onDownload={() => downloadAsset(asset)}
           onClose={() => setSelectedAssetId(null)}
@@ -425,18 +432,18 @@ export function Board() {
         onDrop={(event) => onDrop(event)}
         onContextMenu={(event) => event.preventDefault()}
       >
-          <div className="board__layer" style={{ transform }}>
-            {loose.map((asset) => (
-              <LooseAssetView
-                key={asset.id}
-                asset={asset}
-                board={board}
-                selected={selectedAssetId === asset.id}
-                handlers={looseHandlers}
-              />
-            ))}
+        <div className="board__layer" style={{ transform }}>
+          {loose.map((asset) => (
+            <LooseAssetView
+              key={asset.id}
+              asset={asset}
+              board={board}
+              selected={selectedAssetId === asset.id}
+              handlers={looseHandlers}
+            />
+          ))}
 
-            {visible.map((bubble: Bubble) => (
+          {visible.map((bubble: Bubble) => (
             <BubbleView
               key={bubble.id}
               bubble={bubble}

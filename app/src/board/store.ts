@@ -17,12 +17,14 @@ import { LOOSE_TILE, bubbleBounds, isVisible } from './geometry.ts';
 import type { Bounds } from './geometry.ts';
 import {
   clamp,
+  normalizeAssetScale,
   type Asset,
   type Board,
   type BoardConfig,
   type Bubble,
   type BubbleAgentState,
   type BubbleConfig,
+  type AssetScale,
   type Camera,
   type LevelOfDetail,
   type LooseAsset,
@@ -55,6 +57,8 @@ export type BoardAction =
   | { type: 'message'; id: string; role: MessageRole; text: string }
   | { type: 'addAsset'; id: string; input: CreateAssetInput }
   | { type: 'removeAsset'; id: string; assetId: string }
+  /** Resize one asset's tile. The circle re-solves from the assets it holds. */
+  | { type: 'scaleAsset'; id: string; assetId: string; scale: AssetScale }
   /** Drop an asset onto the board, taking it out of the Bubble that held it. */
   | { type: 'detachAsset'; id: string; assetId: string; x: number; y: number }
   /** Move a loose asset to a new spot on the board. */
@@ -195,6 +199,23 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
     return withBubble(state, action.id, (bubble) => {
       const assets = bubble.assets.filter((asset: Asset) => asset.id !== action.assetId);
       return assets.length === bubble.assets.length ? bubble : { ...bubble, assets };
+    });
+
+  case 'scaleAsset':
+    return withBubble(state, action.id, (bubble) => {
+      const index = bubble.assets.findIndex((asset) => asset.id === action.assetId);
+      if (index === -1) return bubble;
+      const current = bubble.assets[index];
+      const scale = normalizeAssetScale(action.scale);
+      if (normalizeAssetScale(current.scale) === scale) return bubble;
+
+      const assets = [...bubble.assets];
+      // A scale of 1 is written as *absent*, so an asset that has never been enlarged
+      // carries no key saying so and a document written before scales existed is
+      // indistinguishable from one at the default.
+      const { scale: _dropped, ...rest } = current;
+      assets[index] = scale === 1 ? rest : { ...current, scale };
+      return { ...bubble, assets };
     });
 
   case 'detachAsset': {

@@ -27,6 +27,7 @@
  * separated by intent, not shared by accident.
  */
 import {
+  ASSET_SCALES,
   PROTOCOL_CONFIG_KEYS,
   inferAssetKind,
   type Asset,
@@ -178,6 +179,18 @@ export function validateAsset(
 
   if (asset.bytes !== undefined && (!isFiniteNumber(asset.bytes) || asset.bytes < 0)) {
     issues.push({ path: `${path}.bytes`, message: '`bytes` must be a number of 0 or more', severity: 'error' });
+  }
+
+  // The scale is a view hint, so a wrong one is not fatal — but a *meaningless* one is
+  // worth reporting, because a view that trusted it would draw nothing. Only the three
+  // steps the protocol names are accepted; anything else is refused rather than rounded,
+  // since silently reading `3` as `2` hides a producer's mistake behind a plausible size.
+  if (asset.scale !== undefined && !ASSET_SCALES.includes(asset.scale as never)) {
+    issues.push({
+      path: `${path}.scale`,
+      message: `\`scale\`, when given, must be one of ${ASSET_SCALES.join(', ')}`,
+      severity: 'error',
+    });
   }
 
   return issues;

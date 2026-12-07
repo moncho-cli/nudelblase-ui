@@ -1,5 +1,50 @@
 # The nudelblase object
 
+## What an asset is, and how a view finds out
+
+`nudelblase/model.ts#Asset` carries two fields describing *what the bytes are*:
+`mediaType` (the MIME type, when the producer knows it) and `kind` (how a view should
+draw it).
+
+`nudelblase/model.ts#inferAssetKind` decides `kind`, and **the media type comes first**.
+That ordering is the substance of the rule, not a detail of the implementation: the board
+stores a dropped file behind an opaque `/api/content/<id>` URI that carries no extension
+at all, so a producer that recorded `text/markdown` and was then overruled by a filename
+saying nothing would get `file` — and a view that could have shown the document shows a
+generic icon instead. A media type is what the producer *said* the bytes are; an extension
+is a guess about bytes nobody described. The URI is the fallback, for assets that arrive
+with nothing else.
+
+Three consequences worth stating, because each is a case that was wrong before:
+
+- **Parameters are stripped first.** A browser sends `text/plain; charset=utf-8`, so a
+  bare `startsWith('text/')` worked by luck while `=== 'text/html'` silently failed.
+- **`text/html` is a frame, not text on show.** It is checked before the `text/` rule,
+  because rendering its markup is the whole point of an HTML asset.
+- **A known, non-viewable type stays `file`.** `application/pdf` does not fall through to
+  a filename that might claim `cat.png`, which is exactly the guess the media type was
+  there to prevent.
+
+`application/json`, XML and YAML count as text: they are documents a person reads, not
+opaque blobs. `application/octet-stream` does not — rendering it as text would be mojibake.
+
+## How large an asset is drawn
+
+`nudelblase/model.ts#AssetScale` is `1 | 2 | 4` and travels as `Asset.scale`, absent
+meaning `1`.
+
+Discrete steps rather than a free size, and that is a layout constraint rather than a
+design preference: the ring has to place assets *around* each other, so a view needs to be
+able to solve "how much room does this one need" — which it can do for three known sizes
+and not for an arbitrary pixel count. `app/src/board/geometry.ts#radiusForTile` is where a
+scale becomes geometry, turning it into the radius at which a tile of that size still
+clears the rim corner and all.
+
+`scale` is a **hint**, in the same sense the view keys of `config` are: the protocol
+carries it so a peer can round-trip it, and a view may ignore it and draw everything at 1.
+It sits on the asset rather than in `config` because it is a fact about *one* asset — a
+chart wants to be big while the note beside it does not.
+
 A **nudelblase** is the protocol's unit of work: a positioned node with a
 `conversation` at its centre, `assets` hanging around that centre, and a `config`.
 

@@ -38,6 +38,7 @@
  * place when the reply names an id that already exists.
  */
 import {
+  normalizeAssetScale,
   type Asset,
   type ConversationMessage,
   type MessageRole,
@@ -201,6 +202,9 @@ function normalizeAssetReply(candidate: Partial<Asset>, fallback?: Asset): Asset
     ...(candidate.note ?? fallback?.note ? { note: candidate.note ?? fallback?.note } : {}),
     ...(candidate.mediaType ?? fallback?.mediaType
       ? { mediaType: candidate.mediaType ?? fallback?.mediaType }
+      : {}),
+    ...(candidate.scale ?? fallback?.scale
+      ? { scale: normalizeAssetScale(candidate.scale ?? fallback?.scale) }
       : {}),
     ...(candidate.bytes ?? fallback?.bytes ? { bytes: candidate.bytes ?? fallback?.bytes } : {}),
   };

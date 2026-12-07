@@ -4,13 +4,15 @@ import { AssetView, type AssetHandlers } from './AssetView.tsx';
 import { BubbleToolbar } from './BubbleToolbar.tsx';
 import { ConversationPanel } from './ConversationPanel.tsx';
 import {
-  RING_TILE,
   assetPanelAnchor,
   assetSlot,
   bubbleRadius,
   cardHeightFor,
   cardWidthFor,
   freeArc,
+  tileScale,
+  tileSizeFor,
+  widestTile,
 } from './geometry.ts';
 import type { Asset, Bubble, BubbleConfig, LevelOfDetail } from './model.ts';
 import type { NodeFieldPatch } from './store.ts';
@@ -76,13 +78,16 @@ function BubbleViewImpl({
   // it is handed, so the ring it renders and the ring the maths reasoned about are the
   // same ring.
   const count = bubble.assets.length;
-  const radius = bubbleRadius(count, bubble.width);
+  // The circle is solved for the *widest* tile the Bubble holds, so a 4x widget widens
+  // the ring around it rather than overlapping its neighbours.
+  const maxTile = widestTile(bubble.assets.map(tileScale));
+  const radius = bubbleRadius(count, bubble.width, maxTile);
   const diameter = Math.round(radius * 2);
   const cardWidth = cardWidthFor(bubble.width, radius);
   const cardHeight = cardHeightFor(radius);
   // The arc is *measured* from the card's footprint rather than assumed, so a wide card
   // narrows the ring's room instead of having its assets laid out underneath it.
-  const arc = freeArc(radius, cardWidth, cardHeight);
+  const arc = freeArc(radius, cardWidth, cardHeight, maxTile);
 
   const { messages } = bubble.conversation;
   const latest = messages[messages.length - 1];
@@ -211,20 +216,28 @@ function BubbleViewImpl({
 
         {bubble.assets.map((asset, index) => {
           const slot = assetSlot(index, count, arc, radius);
+          // The slot is the tile's own size, not the unit: a 2x tile is twice as wide and
+          // its centre still lands on the angle the maths chose, so the ring stays a ring.
+          const side = tileSizeFor(tileScale(asset));
           return (
             <div
               key={asset.id}
               className="bubble__slot"
               // Placed from the angle: `left`/`top` put the slot's top-left, so the
               // offsets are measured from the circle's centre (50%) and the negative
-              // half-tile back-solves to centring the slot on the point the maths chose.
+              // half-side back-solves to centring the slot on the point the maths chose.
               style={{
-                left: `calc(50% + ${slot.x}px - ${RING_TILE / 2}px)`,
-                top: `calc(50% + ${slot.y}px - ${RING_TILE / 2}px)`,
-                width: RING_TILE,
-                height: RING_TILE,
+                left: `calc(50% + ${slot.x}px - ${side / 2}px)`,
+                top: `calc(50% + ${slot.y}px - ${side / 2}px)`,
+                width: side,
+                height: side,
+                // The tile inside sizes itself from this rather than from a constant, so
+                // one rule covers every scale and the geometry stays the only thing that
+                // knows how big a tile is.
+                ['--tile' as string]: `${side}px`,
               }}
               data-angle={Math.round(slot.angle)}
+              data-scale={tileScale(asset)}
             >
               <AssetView
                 asset={asset}

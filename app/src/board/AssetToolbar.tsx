@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { Asset, Bubble } from './model.ts';
+import { ASSET_SCALES, normalizeAssetScale } from './model.ts';
+import type { Asset, AssetScale, Bubble } from './model.ts';
 
 /**
  * The configuration panel for the selected **asset**, the counterpart of
@@ -30,6 +31,11 @@ interface AssetToolbarProps {
   /** Dismiss the panel without touching the asset. */
   onClose: () => void;
   /**
+   * Resize this asset's tile. Absent means the panel offers no control — which is what
+   * keeps a read-only view of an asset possible without a second component.
+   */
+  onScale?: (scale: AssetScale) => void;
+  /**
    * Where to put the panel, in the bubble's own coordinates: the point the asset's slot
    * was pulled back to
    * (`app/src/board/geometry.ts#assetPanelAnchor`). Inline, because only the geometry
@@ -51,6 +57,7 @@ export function AssetToolbar({
   onRemove,
   onDownload,
   onClose,
+  onScale,
   anchor,
 }: AssetToolbarProps) {
   // The download is an action, not a value, but it still has to say what happened:
@@ -123,6 +130,33 @@ export function AssetToolbar({
           </>
         ) : null}
       </dl>
+
+      {/* A real control, unlike the stubs below: stepping the size is what the geometry's
+          `scale` is for, and it is the one edit this panel can actually make to the
+          document. Three buttons rather than a number input, because the three steps are
+          all a view may show — a free size is not something the ring can lay out. */}
+      {onScale && (
+        <div className="asset-panel__scale">
+          <span className="asset-panel__scale-label">size</span>
+          <div className="asset-panel__scale-steps" role="group" aria-label="Asset size">
+            {ASSET_SCALES.map((step) => {
+              const active = normalizeAssetScale(asset.scale) === step;
+              return (
+                <button
+                  key={step}
+                  type="button"
+                  className={active ? 'is-on' : undefined}
+                  aria-pressed={active}
+                  title={`Draw this asset ${step}× — the bubble makes room for it`}
+                  onClick={() => onScale(step)}
+                >
+                  {step}×
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Placeholders, labelled as such. They are disabled inputs rather than omitted,
           so the panel shows what is planned without pretending it already works. */}

@@ -13,7 +13,7 @@
  * it gets wrong is the card it is looking at. The first version of this file assumed
  * 50°…310° and put two of three assets under the card.
  */
-import { type Bubble } from './model.ts';
+import { type Asset, type Bubble, normalizeAssetScale } from './model.ts';
 
 export interface Point {
   x: number;
@@ -235,9 +235,18 @@ export function offsetAt(angle: number, radius: number): Point {
  * contiguous interval (a convex rectangle seen from a point outside it). This walks the
  * ring to find where that interval ends, which is where the free arc begins.
  */
-export function freeArc(radius: number, cardWidth: number, cardHeight: number): Arc {
+export function freeArc(
+  radius: number,
+  cardWidth: number,
+  cardHeight: number,
+  maxTile: number = RING_TILE,
+): Arc {
   const card = cardFootprint(cardWidth, cardHeight);
-  const blocked = (angle: number) => overlaps(offsetAt(angle, radius), card);
+  // Measured with the *widest* tile, not the default one: a 4x widget near the card's
+  // corner is drawn over it from an angle a 1x tile would have cleared, and the arc has to
+  // exclude the angles that would put a big tile on the card, not the ones a small one
+  // would. Too small a measurement is the failure that shows — icons drawn under the card.
+  const blocked = (angle: number) => overlaps(offsetAt(angle, radius), card, maxTile / 2);
 
   // The first free angle clockwise from 12 o'clock, then how long the free run lasts.
   // Both loops are bounded by a full turn, so a card that blocked everything would
@@ -314,10 +323,62 @@ export function assetSlot(
  * `RING_RADIUS_RATIO` of the radius rather than on it, so the arc has to be paid for on
  * the smaller circle — hence the division.
  */
-export function ringRadius(count: number, arc: Arc): number {
+export function ringRadius(count: number, arc: Arc, maxTile: number = RING_TILE): number {
   if (count <= 1) return 0;
   const step = ((arc.span / (count + 1)) * Math.PI) / 180;
-  return (RING_TILE + RING_GAP) / (RING_RADIUS_RATIO * step);
+  return (maxTile + RING_GAP) / (RING_RADIUS_RATIO * step);
+}
+
+/**
+ * The room a tile of `scale` takes on the ring, in px.
+ *
+ * Multiplied rather than looked up: a 4x widget is four times the base tile, and the ring
+ * has to make four times the room for it. `RING_TILE` is the *unit*, so this is where a
+ * scale stops being a rendering detail and becomes something the layout solves for.
+ */
+export function tileSizeFor(scale: number | undefined): number {
+  return RING_TILE * normalizeAssetScale(scale);
+}
+
+/** An asset's scale, normalised, for the layout functions that take numbers. */
+export function tileScale(asset: Pick<Asset, 'scale'>): number {
+  return normalizeAssetScale(asset.scale);
+}
+
+/**
+ * The widest tile among `scales` — what the ring has to make room for.
+ *
+ * The largest rather than the sum or the average, because the spacing constraint is about
+ * *neighbours*: the worst pair on the ring is the widest tile beside its neighbour, and
+ * `maxTile + RING_GAP` of arc clears it. One big asset beside small ones therefore widens
+ * the whole ring, which is the conservative answer and the one that cannot overlap.
+ */
+export function widestTile(scales: ReadonlyArray<number | undefined> = []): number {
+  let widest = RING_TILE;
+  for (const scale of scales) widest = Math.max(widest, tileSizeFor(scale));
+  return widest;
+}
+
+/**
+ * The clear air between a tile's far corner and the rim.
+ *
+ * Separate from `RING_GAP`, which spaces tiles from *each other*: this is the margin that
+ * keeps one off the dashed edge, and it is what makes `radiusForTile` a size the corner fits
+ * *inside* rather than exactly touching.
+ */
+export const TILE_CLEARANCE = 12;
+
+/**
+ * The radius at which the widest tile fits inside the rim, with clearance.
+ *
+ * A tile on the ring sits at `RING_RADIUS_RATIO` of the radius with its *centre* there, so
+ * its furthest corner is half a diagonal further out and has to clear the edge. Solving
+ * `RATIO · r + halfDiagonal + clearance ≤ r` for `r` is what this returns; without it a 4x
+ * widget on a small circle pokes out of the dashed line that is supposed to contain it.
+ */
+export function radiusForTile(maxTile: number): number {
+  const halfDiagonal = (maxTile * Math.SQRT2) / 2;
+  return (halfDiagonal + TILE_CLEARANCE) / (1 - RING_RADIUS_RATIO);
 }
 
 /**
@@ -334,7 +395,11 @@ export function ringRadius(count: number, arc: Arc): number {
  * safe side rather than the crowded one. Iterating to a fixpoint would buy a few pixels
  * and cost the simplicity that makes this testable.
  */
-export function bubbleRadius(count: number, preferredWidth = MIN_CARD_WIDTH): number {
+export function bubbleRadius(
+  count: number,
+  preferredWidth = MIN_CARD_WIDTH,
+  maxTile: number = RING_TILE,
+): number {
   // The card's width is `CARD_WIDTH_RATIO` of the radius, so a card that would like to be
   // `preferredWidth` wide needs the radius that makes that ratio equal to it. One division
   // answers it, because the card is proportional rather than absolute — the loop the old
@@ -342,20 +407,35 @@ export function bubbleRadius(count: number, preferredWidth = MIN_CARD_WIDTH): nu
   const wanted = Math.min(Math.max(preferredWidth, MIN_CARD_WIDTH), MAX_CARD_WIDTH);
   const floor = Math.max(MIN_RADIUS, wanted / CARD_WIDTH_RATIO);
 
-  const arc = freeArc(floor, cardWidthFor(preferredWidth, floor), cardHeightFor(floor));
-  const ring = ringRadius(count, arc) + RING_TILE / 2 + RING_GAP * 2;
-  const radius = Math.max(floor, ring);
+  const arc = freeArc(floor, cardWidthFor(preferredWidth, floor), cardHeightFor(floor), maxTile);
+  const ring = ringRadius(count, arc, maxTile) + maxTile / 2 + RING_GAP * 2;
+  // A big widget has a second demand the ring's spacing does not state: it must fit
+  // *radially*, corner and all, inside the rim. Whichever of the three asks for most wins.
+  const radius = Math.max(floor, ring, count > 0 ? radiusForTile(maxTile) : 0);
 
   // Re-measure at the radius actually chosen: the card grows with the circle, so the arc
   // it leaves is only final once the radius is. One step reaches the fixed point, because
   // the card is proportional rather than absolute.
-  const finalArc = freeArc(radius, cardWidthFor(preferredWidth, radius), cardHeightFor(radius));
-  return Math.max(radius, ringRadius(count, finalArc) + RING_TILE / 2 + RING_GAP * 2);
+  const finalArc = freeArc(
+    radius,
+    cardWidthFor(preferredWidth, radius),
+    cardHeightFor(radius),
+    maxTile,
+  );
+  return Math.max(
+    radius,
+    ringRadius(count, finalArc, maxTile) + maxTile / 2 + RING_GAP * 2,
+    count > 0 ? radiusForTile(maxTile) : 0,
+  );
 }
 
 /** The bubble's diameter for a Bubble holding `count` assets. */
-export function bubbleDiameter(count: number, preferredWidth = MIN_CARD_WIDTH): number {
-  return Math.round(bubbleRadius(count, preferredWidth) * 2);
+export function bubbleDiameter(
+  count: number,
+  preferredWidth = MIN_CARD_WIDTH,
+  maxTile: number = RING_TILE,
+): number {
+  return Math.round(bubbleRadius(count, preferredWidth, maxTile) * 2);
 }
 
 /**
@@ -363,7 +443,7 @@ export function bubbleDiameter(count: number, preferredWidth = MIN_CARD_WIDTH): 
  * and every asset. Nothing hangs outside it, so there is nothing to inflate for.
  */
 export function bubbleBounds(bubble: Bubble): Bounds {
-  const radius = bubbleRadius(bubble.assets.length, bubble.width);
+  const radius = bubbleRadius(bubble.assets.length, bubble.width, widestTile(bubble.assets.map(tileScale)));
   return {
     minX: bubble.x - radius,
     minY: bubble.y - radius,

@@ -2,6 +2,13 @@ capability: nudelblase-object
 domain: protocol
 summary: The nudelblase shape, the protocol/view split of its config, and the URI rule for assets.
 code:
+  - nudelblase/model.ts#inferAssetKind
+  - nudelblase/model.ts#AssetScale
+  - nudelblase/model.ts#ASSET_SCALES
+  - nudelblase/model.ts#normalizeAssetScale
+  - app/src/board/geometry.ts#tileSizeFor
+  - app/src/board/geometry.ts#widestTile
+  - app/src/board/geometry.ts#radiusForTile
   - nudelblase/model.ts#Nudelblase
   - nudelblase/model.ts#NudelblaseConfig
   - nudelblase/model.ts#ProtocolConfig
@@ -19,6 +26,8 @@ code:
   - nudelblase/model.ts#inferAssetKind
   - nudelblase/model.ts#clamp
 tests:
+  - tests/board-model.test.mjs#lets a recorded media type decide the kind, whatever the URI looks like
+  - tests/board-model.test.mjs#grows the ring and the circle for a scaled tile, never letting it escape the rim
   - tests/nudelblase-protocol.test.mjs#names every config key as either the protocol or a view, never both
   - tests/nudelblase-protocol.test.mjs#keeps the keys that make an agent work on the protocol side
   - tests/nudelblase-protocol.test.mjs#leaves how a board draws a nudelblase to the view

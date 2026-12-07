@@ -24,6 +24,7 @@ import {
   clamp,
   defaultBubbleConfig,
   inferAssetKind,
+  normalizeAssetScale,
   type Asset,
   type AssetSource,
   type Board,
@@ -61,6 +62,7 @@ export interface CreateAssetInput {
   note?: string;
   mediaType?: string;
   bytes?: number;
+  scale?: Asset['scale'];
 }
 
 export function createAsset(input: CreateAssetInput): Asset {
@@ -79,6 +81,7 @@ export function createAsset(input: CreateAssetInput): Asset {
     ...(input.note ? { note: input.note } : {}),
     ...(input.mediaType ? { mediaType: input.mediaType } : {}),
     ...(typeof input.bytes === 'number' ? { bytes: input.bytes } : {}),
+    ...(input.scale && input.scale !== 1 ? { scale: input.scale } : {}),
   };
 }
 
@@ -175,6 +178,11 @@ export function normalizeAsset(input: LegacyAsset): Asset {
     ...(input.note ? { note: input.note } : {}),
     ...(input.mediaType ? { mediaType: input.mediaType } : {}),
     ...(typeof input.bytes === 'number' ? { bytes: input.bytes } : {}),
+    // A scale of 1 is the default and is left off, so an asset that never grows beyond its
+    // base size carries no key saying so — the document stays as small as its meaning.
+    ...(input.scale && normalizeAssetScale(input.scale) !== 1
+      ? { scale: normalizeAssetScale(input.scale) }
+      : {}),
   };
 }
 

@@ -1,0 +1,18 @@
+capability: text-widget
+domain: view
+summary: A text or markdown asset shows its contents in place, rendered from a parsed tree rather than from HTML.
+code:
+  - app/src/board/TextWidget.tsx#TextWidget
+  - app/src/board/markdown.ts#parseMarkdown
+  - app/src/board/markdown.ts#parseInline
+  - app/src/board/markdown.ts#safeHref
+  - app/src/board/markdown.ts#Block
+  - app/src/board/markdown.ts#Inline
+  - app/src/board/AssetView.tsx#AssetView
+tests:
+  - tests/markdown.test.mjs#refuses javascript:, in every spelling an attacker would try
+  - tests/markdown.test.mjs#drops the link but keeps the author’s text
+  - tests/markdown.test.mjs#lets a code span win over the emphasis inside it
+  - tests/markdown.test.mjs#keeps a fenced block verbatim, markdown and all
+  - tests/markdown.test.mjs#returns nothing for empty or missing input rather than throwing
+  - tests/board-model.test.mjs#shows a text asset as its contents instead of an icon, once it is big enough to read

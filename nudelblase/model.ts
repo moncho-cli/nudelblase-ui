@@ -68,6 +68,31 @@ export type AssetKind = 'image' | 'video' | 'audio' | 'iframe' | 'text' | 'file'
 /** Who put an asset there — a human drop or an agent pushing a URI. */
 export type AssetSource = 'user' | 'agent';
 
+/**
+ * How large an asset is drawn, in multiples of the view's base tile.
+ *
+ * Three discrete steps rather than a free size, because a ring of assets has to be laid
+ * out *around* each other: a view can solve "how much room does this need" for three
+ * known sizes and grow the circle to match, where an arbitrary pixel size turns every
+ * layout into a packing problem. It is the difference between a ring that reflows and one
+ * that overlaps itself.
+ *
+ * `scale` is a view hint in the same sense the view keys of `config` are: the protocol
+ * carries it so a peer can round-trip it, and a view may ignore it and draw everything at
+ * 1. It sits on the asset rather than in `config` because it is a fact about *one* asset —
+ * a chart wants to be big while the note beside it does not.
+ */
+export type AssetScale = 1 | 2 | 4;
+
+/** The scales a view may show, smallest first, so a control can step through them. */
+export const ASSET_SCALES: ReadonlyArray<AssetScale> = [1, 2, 4];
+
+/** The scale as the number it is, falling back to `1` for anything unrecognised. */
+export function normalizeAssetScale(value: unknown): AssetScale {
+  const scale = Number(value);
+  return scale === 2 || scale === 4 ? scale : 1;
+}
+
 /** An agent is not a model; it is whatever answers on the other end of the channel. */
 export type MessageRole = 'user' | 'agent' | 'system';
 
@@ -101,6 +126,13 @@ export interface Asset {
   mediaType?: string;
   /** Byte length, when the producer knows it. */
   bytes?: number;
+  /**
+   * How large to draw it, as a multiple of the view's base tile. Absent means `1`.
+   *
+   * A hint, not an instruction: `AssetScale` explains why it is discrete, and a view that
+   * ignores it is still conforming.
+   */
+  scale?: AssetScale;
 }
 
 export interface ConversationMessage {
@@ -196,18 +228,64 @@ export const DEFAULT_PROTOCOL_CONFIG: ProtocolConfig = {
   autoPoll: true,
 };
 
-/** Guess an asset kind from a URI or file name, so a dropped file lands right. */
+/**
+ * The `application/*` types whose bytes are text a person reads.
+ *
+ * A separate list from `text/*` because these are just as viewable and just as commonly
+ * mislabelled: `application/json` is a document, not an opaque blob. Types outside this
+ * list — `application/pdf`, `application/zip`, `application/octet-stream` — stay `file`,
+ * because a view that tried to render them as text would show mojibake.
+ */
+const TEXTUAL_APPLICATION = /^application\/(json|xml|yaml|x-yaml|toml|sql|javascript|ecmascript|x-ndjson|x-sh|rtf|\w+[.+-]json|\w+[.+-]xml)$/;
+
+/**
+ * The media type alone, lowercased and stripped of its parameters.
+ *
+ * Parameters matter more than they look: `text/plain; charset=utf-8` is what a browser
+ * actually sends, and a bare `startsWith('text/')` on that works by luck while
+ * `=== 'text/html'` silently fails. Splitting first makes every comparison exact.
+ */
+function bareMediaType(mediaType: string): string {
+  return String(mediaType ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Guess an asset kind from a media type or a URI, so a dropped file lands right.
+ *
+ * **The media type wins when there is one**, and that ordering is the whole point. The
+ * board stores a dropped file behind an opaque `/api/content/<id>` URI, which carries no
+ * extension at all — so a producer that knows the bytes are `text/markdown` and is then
+ * overruled by a filename that says nothing gets `file`, and a view that could have shown
+ * the document shows a generic icon instead.
+ *
+ * The URI is the *fallback*, not the first word: an extension is a guess about bytes
+ * nobody described, while a media type is what the producer said they are.
+ */
 export function inferAssetKind(uri: string, mediaType = ''): AssetKind {
-  if (mediaType.startsWith('image/')) return 'image';
-  if (mediaType.startsWith('video/')) return 'video';
-  if (mediaType.startsWith('audio/')) return 'audio';
-  if (mediaType === 'text/html') return 'iframe';
+  const type = bareMediaType(mediaType);
+  if (type) {
+    // Before every prefix rule: an HTML document is a *frame*, not text to show, because
+    // rendering its markup would be the point of it.
+    if (type === 'text/html') return 'iframe';
+    if (type.startsWith('image/')) return 'image';
+    if (type.startsWith('video/')) return 'video';
+    if (type.startsWith('audio/')) return 'audio';
+    if (type.startsWith('text/')) return 'text';
+    if (TEXTUAL_APPLICATION.test(type)) return 'text';
+    // A media type we know, and that tells us the bytes are not a viewable kind. Falling
+    // through to the extension here would let `cat.png` called `application/pdf` be drawn
+    // as an image, which is exactly the guess the media type was there to prevent.
+    return 'file';
+  }
 
   const clean = uri.split('#')[0].split('?')[0].toLowerCase();
   if (/\.(png|jpe?g|gif|webp|avif|svg|bmp)$/.test(clean)) return 'image';
   if (/\.(mp4|webm|mov|m4v|ogv)$/.test(clean)) return 'video';
   if (/\.(mp3|wav|ogg|m4a|flac)$/.test(clean)) return 'audio';
-  if (/\.(md|txt|json|csv|log|ya?ml)$/.test(clean)) return 'text';
+  if (/\.(md|markdown|txt|json|csv|tsv|log|ya?ml|toml|ini)$/.test(clean)) return 'text';
   if (/\.html?$/.test(clean)) return 'iframe';
   if (clean) return 'file';
   return 'unknown';
