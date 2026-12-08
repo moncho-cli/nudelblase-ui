@@ -405,13 +405,16 @@
    card, so it reads as belonging to this Bubble — and it is outside the card itself,
    whose own clipping is what would otherwise hide it. */
 .asset-panel {
-  /* Positioned inline, from the geometry: `left`/`top` are the asset's own slot pulled
-     back towards the centre, and the panel is centred on that point by a transform the
-     component sets. Nothing about the position can live here — the slot moves with the
-     asset count, which no static rule can know. */
+  /* Positioned inline, from the geometry: `left`/`top` are one gap to the **left** of the
+     asset's own tile, level with its centre, and the panel is centred on that point by a
+     transform the component sets (`geometry.ts#assetPanelAnchor`). The side is the geometry's
+     decision, mirroring the conversation's config panel on the card's right; nothing about it
+     can live here, because the slot moves with the asset count and the tile with its scale. */
   position: absolute;
   z-index: 6;
   width: max-content;
+  /* The geometry's envelope (`geometry.ts#ASSET_PANEL_SIZE`) uses this as its upper bound, so
+     a wider panel would eat into the gap the anchor measures. Keep the two in step. */
   max-width: 300px;
   display: flex;
   flex-direction: column;

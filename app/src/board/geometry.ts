@@ -260,30 +260,51 @@ export function freeArc(
 }
 
 /**
- * How far the asset panel is drawn from its asset towards the circle's centre, as a
- * fraction of the radius.
+ * Which side of its tile the asset panel is drawn on.
+ *
+ * Fixed rather than computed, and **left** so it mirrors the conversation's own config panel,
+ * which is anchored to the card's right edge (`app/src/styles/toolbar.css`). The two panels of
+ * one Bubble then read as a pair of wings rather than each choosing a direction of its own.
  */
-export const ASSET_PANEL_PULL = 0.3;
+export const ASSET_PANEL_SIDE = 'left' as const;
+
+/**
+ * The envelope the asset panel is laid out in.
+ *
+ * The geometry has to reason about *some* rectangle, and the panel's real height depends on
+ * the fields it is showing, which the layout cannot know. So this is a nominal envelope, and
+ * a generous one on purpose: an envelope larger than the panel buys clearance, and one that
+ * is too small is how the panel ends up over the tile it describes. The width is the panel's
+ * own `max-width` (`app/src/styles/assets.css`), so it is a true upper bound; the height is
+ * measured against the tallest the current fields come to.
+ */
+export const ASSET_PANEL_SIZE = { width: 300, height: 240 } as const;
+
+/** The air left between the panel's edge and the tile it is describing. */
+export const ASSET_PANEL_GAP = 12;
 
 /**
  * Where the asset panel's **centre** goes, in the circle's own coordinates.
  *
- * The panel belongs to one asset, so it is anchored to that asset's slot rather than to
- * the circle. It is then drawn back along the asset's own radius, towards the centre,
- * because that direction is the one guaranteed to be inside the rim: the slot sits on the
- * ring at `RING_RADIUS_RATIO` of the radius, and the panel is large, so anchoring it *at*
- * the slot hangs it over the dashed edge behind the asset it describes.
+ * The panel belongs to one asset, so it is anchored to that asset's slot rather than to the
+ * circle — and to a **fixed side** of it: to the left, one gap from the tile's own edge,
+ * vertically centred on the tile. That mirrors the conversation's config panel, which sits to
+ * the right of the card, so a Bubble reads as a centre with a wing on either side.
  *
- * Not anchored at the centre either, which is where the card's own corner is. The ring's
- * free arc already excludes the card's quadrant, so a panel pulled a third of the way in
- * along an asset's radius lands in open board.
+ * The tile's size is a parameter because the gap is measured from the tile's **edge**, not its
+ * centre: a 4x tile is `4 · RING_TILE` — 296px, wider than the panel itself — so an anchor a
+ * fixed distance from the *centre* lands inside the tile it describes, which is exactly the
+ * bug this replaces: the panel drew over the document it belonged to. Measuring from the edge
+ * makes the clearance hold at every scale, and it needs nothing from the ring at all — the
+ * side is the side, whatever the circle is doing.
  */
-export function assetPanelAnchor(slot: Point, radius: number): Point {
-  const length = Math.hypot(slot.x, slot.y);
-  if (length === 0) return { x: 0, y: 0 };
-  // Never pull past the centre, however small the circle or short the radius.
-  const pull = Math.min(radius * ASSET_PANEL_PULL, length);
-  return { x: slot.x * (1 - pull / length), y: slot.y * (1 - pull / length) };
+export function assetPanelAnchor(
+  slot: Point,
+  tileSide: number = RING_TILE,
+  panel: { width: number; height: number } = ASSET_PANEL_SIZE,
+): Point {
+  const out = tileSide / 2 + ASSET_PANEL_GAP + panel.width / 2;
+  return { x: ASSET_PANEL_SIDE === 'left' ? slot.x - out : slot.x + out, y: slot.y };
 }
 
 /**

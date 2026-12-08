@@ -37,7 +37,8 @@ import {
 } from '../app/src/board/model.ts';
 import {
   ASSET_ASPECT_BY_KIND,
-  ASSET_PANEL_PULL,
+  ASSET_PANEL_SIZE,
+  ASSET_PANEL_GAP,
   CARD_PAD,
   LOOSE_TILE,
   MAX_ASSET_ASPECT,
@@ -338,10 +339,13 @@ describe('geometry', () => {
     assert.equal(boardReducer(before, { type: 'scaleAsset', id: 'b1', assetId: id, scale: 2 }), before);
   });
 
-  it('anchors the asset panel to its own asset, pulled back inside the rim', () => {
-    // The bug this pins: the panel was pinned to the circle's *bounding box* — `left: 8px;
-    // bottom: 8px` — so it landed at the bottom-left of the box, outside the dashed rim and
-    // diagonally opposite the icon it described. It has to follow its own slot.
+  it('anchors the asset panel to the left of its own asset, one gap from the tile edge', () => {
+    // Two bugs are pinned here. First, the panel was pinned to the circle's *bounding box* —
+    // `left: 8px; bottom: 8px` — so it landed at the bottom-left of the box, outside the
+    // dashed rim and diagonally opposite the icon it described. It has to follow its own
+    // slot. Second, the side is **fixed to the left**, mirroring the conversation's config
+    // panel on the card's right (`app/src/styles/toolbar.css`): the two panels of one Bubble
+    // read as a pair of wings, rather than each picking a direction from its own angle.
     const width = 320;
     for (let n = 1; n <= 12; n++) {
       const radius = bubbleRadius(n, width);
@@ -349,31 +353,51 @@ describe('geometry', () => {
 
       for (let i = 0; i < n; i++) {
         const slot = assetSlot(i, n, arc, radius);
-        const anchor = assetPanelAnchor(slot, radius);
+        const anchor = assetPanelAnchor(slot);
 
-        // Inside the circle, which the old fixed corner was not.
-        const reach = Math.hypot(anchor.x, anchor.y);
-        assert.ok(
-          reach < radius,
-          `${i} of ${n}: the panel anchor reaches ${reach.toFixed(0)} of ${radius}`,
-        );
+        // Left of the slot, and level with it: the vertical centre does not move, so the
+        // panel sits beside the tile rather than above or below it.
+        assert.ok(anchor.x < slot.x, `${i} of ${n}: the panel is not to the left`);
+        assert.equal(anchor.y, slot.y, `${i} of ${n}: the panel is not level with its tile`);
 
-        // And on the ray from the centre through its own asset: pulled straight in, not
-        // pushed sideways to a neighbour's angle.
-        const pull = Math.min(radius * ASSET_PANEL_PULL, Math.hypot(slot.x, slot.y));
-        const expected = 1 - pull / Math.hypot(slot.x, slot.y);
-        assert.ok(Math.abs(anchor.x - slot.x * expected) < 1e-9, `${i} of ${n}: x off the ray`);
-        assert.ok(Math.abs(anchor.y - slot.y * expected) < 1e-9, `${i} of ${n}: y off the ray`);
-
-        // Genuinely pulled in, so a panel drawn at the anchor is nearer the middle than
-        // the asset is — which is what keeps it off the rim.
-        assert.ok(reach < Math.hypot(slot.x, slot.y), `${i} of ${n}: the panel is not pulled in`);
+        // One gap clear of the tile's own edge, whatever the tile's size.
+        const expected = slot.x - (RING_TILE / 2 + ASSET_PANEL_GAP + ASSET_PANEL_SIZE.width / 2);
+        assert.ok(Math.abs(anchor.x - expected) < 1e-9, `${i} of ${n}: wrong distance from the edge`);
       }
     }
+  });
 
-    // A slot at the centre has no direction to be pulled along, so it must not divide by
-    // zero or produce a NaN that would silently break the transform.
-    assert.deepEqual(assetPanelAnchor({ x: 0, y: 0 }, MIN_RADIUS), { x: 0, y: 0 });
+  it('keeps the panel off the tile it describes, however big that tile is', () => {
+    // The bug a screenshot found: the anchor knew nothing about the tile. At 4x the tile is
+    // `4 · RING_TILE` — 296px, wider than the panel itself — so an anchor measured from the
+    // slot's *centre* landed inside the tile and the panel covered the document it described.
+    // Measuring from the tile's **edge** makes the clearance hold at every scale.
+    const width = 320;
+    for (let n = 1; n <= 8; n++) {
+      for (const scale of [1, 2, 4]) {
+        const side = tileSizeFor(scale);
+        const radius = bubbleRadius(n, width, side);
+        const arc = freeArc(radius, cardWidthFor(width, radius), cardHeightFor(radius), side);
+
+        for (let i = 0; i < n; i++) {
+          const slot = assetSlot(i, n, arc, radius);
+          const anchor = assetPanelAnchor(slot, side);
+
+          // The tile's right edge and the panel's left edge, with the gap between them.
+          const tileLeft = slot.x - side / 2;
+          const panelRight = anchor.x + ASSET_PANEL_SIZE.width / 2;
+          assert.ok(
+            panelRight <= tileLeft,
+            `${i} of ${n} at ${scale}x: the panel overlaps its tile ` +
+              `(panel right ${panelRight.toFixed(0)}, tile left ${tileLeft.toFixed(0)})`,
+          );
+          assert.ok(
+            Math.abs(tileLeft - panelRight - ASSET_PANEL_GAP) < 1e-9,
+            `${i} of ${n} at ${scale}x: the gap is not the one asked for`,
+          );
+        }
+      }
+    }
   });
 
   it('keeps the card’s far corner inside the rim at every size', () => {
@@ -783,7 +807,7 @@ describe('board chrome', () => {
       /assetPanel\?\.\(selectedAsset, panelAnchor\)/,
       'and is rendered for that asset alone, at its own anchor',
     );
-    assert.match(view, /assetPanelAnchor\(assetSlot\(/, 'anchored from the asset it belongs to');
+    assert.match(view, /assetPanelAnchor\(\s*assetSlot\(/, 'anchored from the asset it belongs to');
     assert.match(
       view,
       /const selectedIndex = bubble\.assets\.findIndex/,

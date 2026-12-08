@@ -116,10 +116,17 @@ function BubbleViewImpl({
   // rim, which is where it used to land: nowhere near the thing it described.
   const selectedIndex = bubble.assets.findIndex((asset) => asset.id === selectedAssetId);
   const selectedAsset = selectedIndex === -1 ? undefined : bubble.assets[selectedIndex];
+  // The panel is placed one gap from the tile's own **edge**, to its left, mirroring the
+  // conversation's config panel on the card's right. The tile's size goes in because the gap
+  // is measured from the edge: at 4x the tile is wider than the panel itself, so an anchor
+  // measured from the centre would land inside the document it is describing.
   const panelAnchor =
-    selectedIndex === -1
+    selectedIndex === -1 || !selectedAsset
       ? null
-      : assetPanelAnchor(assetSlot(selectedIndex, count, arc, radius), radius);
+      : assetPanelAnchor(
+          assetSlot(selectedIndex, count, arc, radius),
+          tileSizeFor(tileScale(selectedAsset)),
+        );
 
   // At the coarsest level a Bubble is one dot: a board of thousands must render
   // as thousands of tiny nodes, not thousands of circles.

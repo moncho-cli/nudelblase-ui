@@ -3,10 +3,13 @@ domain: view
 summary: The selected asset's own configuration panel, with placeholder fields and a working download.
 code:
   - app/src/board/geometry.ts#assetPanelAnchor
-  - app/src/board/geometry.ts#ASSET_PANEL_PULL
+  - app/src/board/geometry.ts#ASSET_PANEL_SIDE
+  - app/src/board/geometry.ts#ASSET_PANEL_SIZE
+  - app/src/board/geometry.ts#ASSET_PANEL_GAP
   - app/src/board/AssetToolbar.tsx#AssetToolbar
   - app/src/board/AssetToolbar.tsx#formatBytes
   - app/src/board/BubbleView.tsx#BubbleView
   - app/src/Board.tsx#downloadAsset
 tests:
-  - tests/board-model.test.mjs#shows the selected asset panel with a working download and honest placeholders
+  - tests/board-model.test.mjs#anchors the asset panel to the left of its own asset, one gap from the tile edge
+  - tests/board-model.test.mjs#keeps the panel off the tile it describes, however big that tile is
