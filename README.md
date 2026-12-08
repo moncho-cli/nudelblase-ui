@@ -11,7 +11,7 @@ polls each one's agent on its own interval, and merges the reply back into that 
 
 ```jsonc
 {
-  "id": "bub_3f9a1c", "version": "0.1.0", "type": "group",
+  "id": "bub_3f9a1c", "version": "0.1.1", "type": "group",
   "x": -120, "y": 480,            // where the Bubble sits — the holder's, never the agent's
   "width": 320, "height": 220, "color": "#6f8cff", "label": "Analysis",
   "conversation": { "messages": [ { "id": "m1", "role": "user", "text": "hi" } ] },
@@ -50,7 +50,7 @@ So to bring another agent in, the seed is the document, not this repository.
 | ---- | ---- |
 | `PROTOCOL.md` | **The protocol.** The normative document; the code follows it. |
 | `nudelblase/` | The protocol realm: model, exchange, validation, digests, versioning. Imports nothing from `app/` — a test enforces that. |
-| `nudelblase/skill/runner.ts` | A complete agent in one file — no dependency, no build step. The smallest working example, and the conformance subject the tests drive. |
+| `nudelblase/nudelblase-agent/runner.ts` | A complete agent in one file — no dependency, no build step. The smallest working example, and the conformance subject the tests drive. |
 | `app/` | The React view: the canvas, the Bubbles, the asset widgets. |
 | `api/` | The Node server: static `dist/`, `/api/board`, the token store, the optional mock demo. |
 | `examples/agent.js` | A small agent to poll against. |
@@ -153,9 +153,22 @@ its own — no saved document is rewritten.
 alone is a first-class peer — that is the intended way to integrate a new one, and the reason
 the document is a document rather than a library.
 
+It also ships as an **agent skill**, so a coding agent can pick it up the way it picks up any
+other capability:
+
+```bash
+npx skills add moncho-cli/nudelblase-ui
+```
+
+That installs `nudelblase-agent` — the frontmatter in
+`nudelblase/nudelblase-agent/SKILL.md` is what makes it discoverable, and
+`skills.sh.json` names the container the CLI should search. The skill is the same contract as
+`PROTOCOL.md`, addressed to a reader that is about to write an agent rather than one reading
+the spec end to end.
+
 Two worked examples, both small:
 
-- `nudelblase/skill/runner.ts` — a complete agent in about forty lines, no dependency, no build
+- `nudelblase/nudelblase-agent/runner.ts` — a complete agent in about forty lines, no dependency, no build
   step. The tests hold it to `PROTOCOL.md`, so it is the closest thing to an executable reading
   of the spec.
 - `examples/agent.js` — the smallest thing that answers a poll.

@@ -42,7 +42,7 @@ import { type Nudelblase, type NudelblaseConfig, type ProtocolVersion } from './
  * Kept as a literal string as well as a parsed form so a nudelblase can be stamped
  * from it without formatting, and so the release process has one place to change.
  */
-export const PROTOCOL_VERSION_STRING = '0.1.0';
+export const PROTOCOL_VERSION_STRING = '0.1.1';
 
 /** Parse a semver string into its parts. Returns null when it is not a version. */
 export function parseVersion(text: string): ProtocolVersion | null {

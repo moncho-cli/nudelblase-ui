@@ -5,8 +5,8 @@
  * can be written in this file, with no dependency and no build step, the skill is
  * sufficient to attach an agent to a board.
  *
- *   node nudelblase/skill/runner.ts          # listens on :9101
- *   node nudelblase/skill/runner.ts 8123     # or a port of your choosing
+ *   node nudelblase/nudelblase-agent/runner.ts          # listens on :9101
+ *   node nudelblase/nudelblase-agent/runner.ts 8123     # or a port of your choosing
  *
  * Then set a nudelblase's `config.agentUri` to http://localhost:9101/.
  *

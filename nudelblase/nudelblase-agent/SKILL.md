@@ -1,3 +1,10 @@
+---
+name: nudelblase-agent
+description: "Attach an agent to a nudelblase: receive a positioned canvas node, work on it, and answer with a partial patch. Use when a board sends you a nudelblase and expects changes back, or when you need to publish an asset the board can fetch."
+license: MIT
+compatibility: Any runtime with fetch. No build step, no dependency, no framework.
+---
+
 # nudelblase-agent
 
 Attach an agent to a nudelblase: receive a positioned canvas node, work on it, and
@@ -67,9 +74,9 @@ other peer can fetch it. Attach one with
 
 ## The minimum runner
 
-`nudelblase/skill/runner.ts` is a complete agent built from nothing but this page —
+`nudelblase/nudelblase-agent/runner.ts` is a complete agent built from nothing but this page —
 about forty lines, no dependency, no build step. Copy it and replace the `answer`
-function. Verify your work with `node nudelblase/skill/runner.ts`, then point a
+function. Verify your work with `node nudelblase/nudelblase-agent/runner.ts`, then point a
 nudelblase's `config.agentUri` at it.
 
 ## Validate against the realm

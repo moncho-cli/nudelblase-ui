@@ -2,9 +2,9 @@ capability: agent-skill
 domain: protocol
 summary: The skill an agent attaches to a board: a machine manifest, the document it reads, and a runner that completes a whole exchange with no dependency or build step.
 code:
-  - nudelblase/skill/runner.ts#answer
-  - nudelblase/skill/runner.ts#handle
-  - nudelblase/skill/runner.ts#createAgentServer
+  - nudelblase/nudelblase-agent/runner.ts#answer
+  - nudelblase/nudelblase-agent/runner.ts#handle
+  - nudelblase/nudelblase-agent/runner.ts#createAgentServer
   - nudelblase/exchange.ts#ReplyPatch
   - nudelblase/exchange.ts#REPLY_RESERVED_CONFIG_KEYS
   - nudelblase/exchange.ts#mergeReply
@@ -14,7 +14,7 @@ code:
   - nudelblase/validate.ts#validateReply
   - nudelblase/validate.ts#assertValid
 tests:
-  - tests/agent-skill.test.mjs#names the protocol version it was written against, and accepts exactly that major
+  - tests/agent-skill.test.mjs#opens SKILL.md with frontmatter naming it, since a skill the indexer cannot read is not discoverable
   - tests/agent-skill.test.mjs#points at the realm for every rule rather than restating it
   - tests/agent-skill.test.mjs#completes an exchange: a user line, a patch back, a merged result
   - tests/agent-skill.test.mjs#leaves the holder in charge of position, identity and the version

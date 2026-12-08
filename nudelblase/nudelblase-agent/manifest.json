@@ -6,7 +6,7 @@
   "metadata": {
     "version": "1.0.0",
     "protocol": "nudelblase",
-      "protocolVersion": "0.1.0"
+      "protocolVersion": "0.1.1"
   },
   "protocol": {
     "accepts": ">=0.1.0 <0.2.0",
@@ -58,7 +58,7 @@
     "note": "The pieces below are the skill's machine-readable contract: import them rather than restating them, so a rule cannot drift between the prose and the code.",
     "runtime": "nudelblase/exchange.ts",
     "runtimeJs": "nudelblase/exchange.js",
-    "entrypoint": "nudelblase/skill/runner.ts",
+      "entrypoint": "nudelblase/nudelblase-agent/runner.ts",
     "conformance": "tests/agent-skill.test.mjs"
   }
 }

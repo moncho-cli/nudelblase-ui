@@ -72,7 +72,7 @@ knowing anything about the boards talking to it.
 {
   "bubble": {
     "id": "bub_a1b2c3d4",
-    "version": "0.1.0",          // the protocol version the board speaks
+    "version": "0.1.1",          // the protocol version the board speaks
     "type": "group",
     "x": -120, "y": 480,         // position, on the board
     "width": 320, "height": 220,

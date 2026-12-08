@@ -2,7 +2,7 @@
  * The mock agent: a scripted path, served as if it were a real one.
  *
  * The board talks to its agents over one route — POST a nudelblase, get a patch or a
- * `204` back (`nudelblase/skill/SKILL.md`) — and this is that route, answered from a
+ * `204` back (`nudelblase/nudelblase-agent/SKILL.md`) — and this is that route, answered from a
  * catalogue instead of from a model. Nothing about it is special-cased in the board: the
  * Bubble carries an ordinary `config.agentUri`, the view polls it on the ordinary
  * schedule, and the replies are merged by the ordinary rules. A mock that needed the

@@ -13,7 +13,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { mergeReply } from '../nudelblase/exchange.ts';
 import { PROTOCOL_VERSION_STRING } from '../nudelblase/protocol.ts';
-import { handle, createAgentServer } from '../nudelblase/skill/runner.ts';
+import { handle, createAgentServer } from '../nudelblase/nudelblase-agent/runner.ts';
 import { validateNudelblase, validateReply } from '../nudelblase/validate.ts';
 
 /** A nudelblase as a board would send one: a JSON Canvas group with a live agent. */
@@ -49,7 +49,7 @@ async function exchange(bubble) {
 describe('agent skill: the manifest', () => {
   it('names the protocol version it was written against, and accepts exactly that major', async () => {
     const manifest = JSON.parse(
-      await readFile(new URL('../nudelblase/skill/manifest.json', import.meta.url), 'utf8'),
+      await readFile(new URL('../nudelblase/nudelblase-agent/manifest.json', import.meta.url), 'utf8'),
     );
     assert.equal(manifest.metadata.protocolVersion, PROTOCOL_VERSION_STRING);
     assert.equal(manifest.protocol.major, 0);
@@ -58,13 +58,12 @@ describe('agent skill: the manifest', () => {
     // pinned to this minor rather than to a whole major.
     assert.match(manifest.protocol.accepts, /^>=0\.1\.0 <0\.2\.0$/);
   });
-
   it('points at the realm for every rule rather than restating it', async () => {
     // Prose drifts; a reference cannot. Every deterministic claim in the manifest
     // must be a `path#symbol` a reader can open, so the manifest never becomes a
     // second, staler copy of the protocol.
     const manifest = JSON.parse(
-      await readFile(new URL('../nudelblase/skill/manifest.json', import.meta.url), 'utf8'),
+      await readFile(new URL('../nudelblase/nudelblase-agent/manifest.json', import.meta.url), 'utf8'),
     );
     const refs = [
       manifest.exchange.patch,
@@ -172,6 +171,32 @@ describe('agent skill: assets', () => {
 
     const merged = mergeReply(bubble, patch);
     assertValidOrThrow(validateNudelblase(merged));
+  });
+});
+
+describe('agent skill: the package', () => {
+  it('opens SKILL.md with frontmatter naming it, since a skill the indexer cannot read is not discoverable', async () => {
+    // The skill ecosystem discovers a directory by reading `name` and `description` from
+    // the YAML frontmatter — verified against the real CLI, which finds this skill with
+    // the frontmatter and finds nothing without it. So a missing or malformed block is
+    // not a cosmetic defect: it is the skill being invisible to every agent that would
+    // otherwise install it.
+    const source = await readFile(new URL('../nudelblase/nudelblase-agent/SKILL.md', import.meta.url), 'utf8');
+    const front = /^---\n([\s\S]*?)\n---\n/.exec(source);
+    assert.ok(front, 'SKILL.md must open with a `---` YAML frontmatter block');
+
+    const field = (key) => new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(front[1])?.[1]?.trim().replace(/^["']|["']$/g, '');
+    const name = field('name');
+    const description = field('description');
+
+    assert.ok(name, 'the frontmatter must carry a `name`');
+    assert.ok(description, 'the frontmatter must carry a `description`');
+    assert.match(name, /^[a-z0-9]+(-[a-z0-9]+)*$/, '`name` is lowercase letters, digits and single hyphens');
+    assert.ok(name.length <= 64, '`name` is capped at 64 characters');
+    assert.ok(description.length <= 1024, '`description` is capped at 1024 characters');
+    // The spec requires it, and the ecosystem's tooling keys off it: the directory is the
+    // name. A rename that misses this leaves a skill nothing can address by name.
+    assert.equal(name, 'nudelblase-agent', '`name` must match its parent directory');
   });
 });
 

@@ -34,7 +34,7 @@ exists to prevent. This is the ordinary pre-1.0 convention, and the document nam
 one exception to the major-only rule.
 
 The project carries the pre-1.0 version too: `nudelblase/protocol.ts#PROTOCOL_VERSION_STRING`
-reads `0.1.0`, and `package.json` is held in step with it by
+reads `0.1.1`, and `package.json` is held in step with it by
 tests/nudelblase-protocol.test.mjs#keeps the declared protocol version and the project version in step,
 because a nudelblase is stamped with the project semver and a drift would mean a document
 claiming a version the project does not.

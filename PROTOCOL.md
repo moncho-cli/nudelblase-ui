@@ -1,6 +1,6 @@
 # The nudelblase protocol
 
-**Version:** `0.1.0`
+**Version:** `0.1.1`
 **Status:** pre-1.0. Normative for the exchange it describes; while the major is `0`, a minor
 bump may break a peer (§10).
 **Audience:** anyone implementing a **peer** — an agent that answers, or a holder that
@@ -38,7 +38,7 @@ A nudelblase is a **JSON Canvas `group` node** extended with four protocol membe
 ```jsonc
 {
   "id": "nud_3f9a1c",
-  "version": "0.1.0",           // the PROTOCOL version — see §10
+  "version": "0.1.1",           // the PROTOCOL version — see §10
 
   "type": "group",              // JSON Canvas — see §1.1
   "x": -120, "y": 480,          // JSON Canvas
@@ -799,7 +799,7 @@ peer knows which protocol it is dealing with before it parses a single field.
 
 - The version is the **protocol's own**, independent of any implementing application. An
   agent's own release number is not a protocol version and MUST NOT be sent as one.
- - The current version is `0.1.0`. Nothing is frozen until `1.0.0`.
+ - The current version is `0.1.1`. Nothing is frozen until `1.0.0`.
 - **While the major is `0`, compatibility is decided on `major.minor`.** A pre-1.0 minor bump
   MAY break a peer, so `0.1.0` and `0.2.0` are not compatible, and only a patch bump is
   additive. This is the ordinary pre-1.0 convention, and it is the one exception to the rule

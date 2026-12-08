@@ -1,7 +1,7 @@
 /**
  * The hand-over file's conformance suite.
  *
- * `nudelblase/skill/SERVICE.md` is written for an agent that has none of this repository:
+ * `nudelblase/nudelblase-agent/SERVICE.md` is written for an agent that has none of this repository:
  * one file, the whole contract, and a runnable service in a code block. Prose cannot be
  * proved, so this extracts that block *verbatim* and runs it as a real process, then drives
  * a real exchange against it over HTTP.
@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-const SERVICE = new URL('../nudelblase/skill/SERVICE.md', import.meta.url);
+const SERVICE = new URL('../nudelblase/nudelblase-agent/SERVICE.md', import.meta.url);
 
 /**
  * The file's runnable block, taken as written.
