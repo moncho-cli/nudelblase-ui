@@ -162,3 +162,23 @@ Two worked examples, both small:
 
 Then point a Bubble's `config.agentUri` at yours. If it is not a Node project, ignore both
 files: nothing they contain is required by the protocol, and neither is imported by this board.
+
+## Contributing
+
+**Pull requests are closed for now** — the protocol is still moving, and the shape of a change is
+easier to agree on before there is a patch to review. Please **open an issue** instead: a bug, a
+question, or a case the protocol does not cover is genuinely useful, and a good issue is the
+fastest way to influence where this goes.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
+The software is provided **as is**, without warranty of any kind. That is not a formality worth
+skipping past: this board is a demo implementation of a protocol that is still at `0.x`, it polls
+whatever URL you point it at, and it is **not** hardened for untrusted input or for production.
+You run it at your own risk.
+
+The protocol document (`PROTOCOL.md`) and the code here are one project's implementation of an
+open idea. Nothing in the licence grants rights to anyone's trademarks, and a peer that
+implements the protocol is an independent work — see "Moncho, and other agents" above.

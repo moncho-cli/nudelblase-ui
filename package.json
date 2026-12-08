@@ -1,9 +1,14 @@
 {
-  "name": "nudelblase",
+  "name": "nudelblase-ui",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
-  "description": "nudelblase: a protocol for handing a small unit of work to an agent and getting it back changed, plus the blackboard that renders them as bubbles. See PROTOCOL.md.",
+  "description": "The reference board for the nudelblase protocol: a small unit of work handed to an agent and got back changed. See PROTOCOL.md.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moncho-cli/nudelblase-ui.git"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
