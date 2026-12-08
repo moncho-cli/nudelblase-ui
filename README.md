@@ -28,9 +28,21 @@ Three ideas carry the whole thing:
 - **Assets are URIs, served by whoever created them.** The board resolves a relative URI
   against the *producing peer's* origin, verifies a `sha256:` address before drawing it, and
   caches the bytes under the digest — so a changed file is a miss, not a stale hit.
-- **§6 is a piggyback.** When the agent needs something it asks in a *reply*, and the holder
-  answers on the next poll it was making anyway. That is how an agent reads a file the user
-  dropped on the board without the board opening a port for it.
+- **The agent asks for what it needs in its reply.** There is no second channel and no port
+  opened for it: an agent that needs a file asks on a poll, and the board answers on the next
+  one it was already making. That is how an agent reads a file the user dropped on the board.
+
+## Moncho, and other agents
+
+This protocol grew out of **Moncho**, the agent that runs in this container. Nudelblase was
+designed alongside it, and Moncho is its first implementation and, today, the only one.
+
+`PROTOCOL.md` exists so that stops being true. It is normative, versioned and self-contained,
+which is the whole point: an agent implemented from that document alone — any language, any
+host, no shared code — is a first-class peer. Nothing in this board assumes Moncho. A Bubble is
+pointed at a URL, and whatever answers there is asked exactly the same questions.
+
+So to bring another agent in, the seed is the document, not this repository.
 
 ## What's in the box
 
@@ -38,7 +50,7 @@ Three ideas carry the whole thing:
 | ---- | ---- |
 | `PROTOCOL.md` | **The protocol.** The normative document; the code follows it. |
 | `nudelblase/` | The protocol realm: model, exchange, validation, digests, versioning. Imports nothing from `app/` — a test enforces that. |
-| `nudelblase/skill/` | The agent skill: `SKILL.md`, `SERVICE.md`, and `runner.ts`, a complete reference agent with no dependencies and no build step. |
+| `nudelblase/skill/runner.ts` | A complete agent in one file — no dependency, no build step. The smallest working example, and the conformance subject the tests drive. |
 | `app/` | The React view: the canvas, the Bubbles, the asset widgets. |
 | `api/` | The Node server: static `dist/`, `/api/board`, the token store, the optional mock demo. |
 | `examples/agent.js` | A small agent to poll against. |
@@ -137,7 +149,16 @@ its own — no saved document is rewritten.
 
 ## Writing an agent
 
-`nudelblase/skill/` is the whole contract for the other side: read `SKILL.md` for the shape,
-`SERVICE.md` for the exchange, and run `runner.ts` as a working example. `PROTOCOL.md` is
-normative and finer-grained; the skill is the short version. The reference agent in
-`examples/agent.js` is the smallest thing that answers a poll.
+**`PROTOCOL.md` is the seed.** It is normative and self-contained, and an agent written from it
+alone is a first-class peer — that is the intended way to integrate a new one, and the reason
+the document is a document rather than a library.
+
+Two worked examples, both small:
+
+- `nudelblase/skill/runner.ts` — a complete agent in about forty lines, no dependency, no build
+  step. The tests hold it to `PROTOCOL.md`, so it is the closest thing to an executable reading
+  of the spec.
+- `examples/agent.js` — the smallest thing that answers a poll.
+
+Then point a Bubble's `config.agentUri` at yours. If it is not a Node project, ignore both
+files: nothing they contain is required by the protocol, and neither is imported by this board.
